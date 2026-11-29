@@ -11,9 +11,9 @@ import { field } from "../textform.ts";
 const TOKEN = "team-token";
 
 // The team workbook a page's address names: its ?book=, on an http(s) page
-// that may reach its own server (seeks outgoing-http). Null for any other.
+// (which reaches its own server with no seek). Null for any other.
 export function teamBookOf(url: string): string | null {
-  if (typeof http === "undefined" || !/^https?:\/\//.test(url)) return null;
+  if (!/^https?:\/\//.test(url)) return null;
   const m = /[?&]book=([A-Za-z0-9_-]{1,64})(?:&|#|$)/.exec(url);
   return m ? m[1] : null;
 }

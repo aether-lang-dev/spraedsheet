@@ -4,7 +4,6 @@
 "seeks open-urls, reduced functionality without";
 "seeks print, reduced functionality without";
 "seeks local-filesystem, reduced functionality without";
-"seeks outgoing-http GET,POST /api/**, reduced functionality without";
 // Spreadsheet (sae/docs/roadmap.md demo 18), declared as panels over a seam.
 //
 // app/sheet/ is the spreadsheet with no ui: two formula languages (Excel's,

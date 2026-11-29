@@ -54,9 +54,10 @@ sae 9c70240, 2026-11-19: it loads and runs, 0.41 s, within the 32 MB heap):
 
 Every one of these is already declared `"seeks ..., reduced functionality
 without"` at the top of `app/sheet.ts`, so the page loads without them. The
-one addition is `"seeks outgoing-http GET,POST /api/**, reduced functionality
-without"`: in the browser that is its own origin's API; in an installed app
-without a `capabilities.http` grant it is absent and the team code stays off.
+team code needs no seek of its own: it reaches only its own origin's API,
+which a sae page does without asking, and it is on only when the page came
+from an `http(s)` origin (an installed app's `app:/` pages have none, so
+the team code stays off there).
 
 The team code is one module, `app/sheet/team.ts` (the client: sign in, open,
 send, follow), and one pure module, `app/sheet/teamtext.ts` (the keyed text
