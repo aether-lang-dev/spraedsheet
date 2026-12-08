@@ -3695,15 +3695,15 @@ main() {
             undo = tool_canvas("Undo (Ctrl+Z)")
             bold = tool_canvas("Bold (Ctrl+B)")
             // The ring is the blue (#1060d0) edge of the tool's square, drawn while the toolbar has the focus and the ring is on it.
-            spec.assert_true(ring_on(undo), "the ring is on the first tool, Undo")
-            spec.assert_true(ring_off(bold), "and not on Bold")
+            spec.assert_true(wait_ring(undo, 1), "the ring is on the first tool, Undo")
+            spec.assert_true(wait_ring(bold, 0), "and not on Bold")
             i = 0
             while i < 5 {
                 spec.assert_true(uidriver.window_key("Right") == 1, "Right ${i + 1}")
                 i = i + 1
             }
             spec.assert_true(wait_ring(bold, 1), "five Rights on: the ring is on Bold")
-            spec.assert_true(ring_off(undo), "and off Undo")
+            spec.assert_true(wait_ring(undo, 0), "and off Undo")
             spec.assert_true(uidriver.window_key("Return") == 1, "Return")
             spec.assert_true(b.wait_for_console("sheet: L50: bold"), "Return pressed Bold")
             italic = tool_canvas("Italic (Ctrl+I)")
