@@ -54,7 +54,7 @@
  *   SAE_BUS            --attach: the sae-bus to run (default:
  *                      ../sae/target/sae-bus, beside this repository's sae link)
  *   SPREADSHEET_APP    --attach: the app's name, which finds its courier file
- *                      (default "Spreadsheet", app/app.json's name)
+ *                      (default "Spraedsheet", app/app.json's name)
  *   SAE_APPDATA_DIR    the app's data folder: with --attach, where it was
  *                      started with one (sae-bus reads it); otherwise the
  *                      one the app is started with
@@ -365,7 +365,7 @@ function attacher() {
   return {
     request(command) {
       const saeBus = process.env.SAE_BUS || path.join(__dirname, '..', 'sae', 'target', 'sae-bus');
-      const app = process.env.SPREADSHEET_APP || 'Spreadsheet';
+      const app = process.env.SPREADSHEET_APP || 'Spraedsheet';
       return new Promise((resolve) => {
         execFile(saeBus, [app, command], { encoding: 'utf8', timeout: BUS_DEADLINE_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
           if (error) {

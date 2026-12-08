@@ -19,7 +19,7 @@
 // sheet-server (server/sheetserver.ae) keeps the same keys and writes the
 // same text (textOfLines); tests/server/ holds the two to each other.
 
-export const TEXT_HEADER = "# rexxsheet text 1";
+export const TEXT_HEADER = "# spraedsheet text 1";
 export const SHEETS = "\t@sheet";
 
 export interface Change {

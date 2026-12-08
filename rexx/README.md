@@ -48,7 +48,7 @@ request and answer sealed with it. A script cannot know the port or key
 in advance, and an unsealed request is refused.
 
 So `spreadsheet-address.js` does none of that itself. For each command it
-runs sae's `sae-bus Spreadsheet <command>`, which finds the courier file,
+runs sae's `sae-bus Spraedsheet <command>`, which finds the courier file,
 seals the command, sends it, and prints the opened answer. RC is 0 and
 RESULT what the command came to when it worked. Otherwise RC is 1 and
 ERRORTEXT says why. RC is 2 when there was no app to ask (not running, or

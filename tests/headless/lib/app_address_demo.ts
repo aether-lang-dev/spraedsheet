@@ -11,14 +11,14 @@ export const ADDRESS_DEMO = `-- test-spreadsheet-address.rexx
 --
 -- Usage:
 --   1. Start spreadsheet with control bus:
---      ./rexxsheet-dev --control-bus
+--      sae app/ --control-bus
 --
 --   2. Run this script in another terminal:
 --      ../../core/rexx test-spreadsheet-address.rexx
 --
 -- This demonstrates classic ARexx-style IPC
 
-SAY "RexxJS Spreadsheet - ARexx-Style Control Demo"
+SAY "Spraedsheet - ARexx-Style Control Demo"
 SAY "==============================================="
 SAY ""
 
@@ -29,7 +29,7 @@ ADDRESS SPREADSHEET
 SAY "Checking spreadsheet version..."
 'SPREADSHEET_VERSION()'
 IF RC = 0 THEN DO
-  SAY "  Spreadsheet version:" RESULT
+  SAY "  Spraedsheet version:" RESULT
 END
 SAY ""
 

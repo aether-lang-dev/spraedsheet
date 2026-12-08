@@ -45,7 +45,7 @@ const text = await exportText(cmds);
 const lines = text.split("\n");
 const line = (key: string) => lines.find((l) => l.startsWith(`${key}\t`));
 eq("the header, then the workbook's settings, then each sheet", [lines[0], lines.filter((l) => l.startsWith("@sheet")), text.endsWith("\n")],
-  ["# rexxsheet text 1", ["@sheet\tSheet1", "@sheet\tCosts"], true]);
+  ["# spraedsheet text 1", ["@sheet\tSheet1", "@sheet\tCosts"], true]);
 eq("a constant is its input; a formula as typed, with no cached value", [lines.includes("C3\t=SUM(B1:B2)"), lines.includes("D1\t9"), line("A1")!.startsWith("A1\tItem\t{")], [true, true, true]);
 eq("a formula's line has its expression, its notes after, and no value", line("B2"), 'B2\t=B1*21\t{"comment":"answer","look":{"borders":{"bottom":"#ff0000"}}}');
 eq("cells are in rows then columns", lines.filter((l) => /^[A-Z]+[0-9]+\t/.test(l)).slice(0, 7).map((l) => l.split("\t")[0]), ["A1", "B1", "D1", "B2", "C3", "A5", "A6"]);
@@ -73,7 +73,7 @@ const added = (await exportText(cmds)).split("\n");
 eq("and a cell added is one line added", [added.length - changed.length, added.filter((l) => !changed.includes(l))], [1, ["H9\tnew"]]);
 
 // Refused, with the line.
-for (const [label, bad] of [["not a text", "hello"], ["a cell before a sheet", "# rexxsheet text 1\nA1\tx\n"], ["a bad JSON line", "# rexxsheet text 1\n@sheet\tS\n@names\tX\t{oops\n"], ["no sheet", "# rexxsheet text 1\n@name\t\"x\"\n"], ["not a cell", "# rexxsheet text 1\n@sheet\tS\nnope\tx\n"]]) {
+for (const [label, bad] of [["not a text", "hello"], ["a cell before a sheet", "# spraedsheet text 1\nA1\tx\n"], ["a bad JSON line", "# spraedsheet text 1\n@sheet\tS\n@names\tX\t{oops\n"], ["no sheet", "# spraedsheet text 1\n@name\t\"x\"\n"], ["not a cell", "# spraedsheet text 1\n@sheet\tS\nnope\tx\n"]]) {
   const r = await cmds2.execute("file.importText", { text: bad });
   eq(`refused: ${label}`, [r.ok, r.message.length > 0], [false, true]);
 }

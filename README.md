@@ -1,12 +1,11 @@
-# RexxSheet: a native spreadsheet a small team can share
+# Spraedsheet: a native spreadsheet a small team can share
 
 A spreadsheet that runs natively on Linux, macOS and Windows (a sae app on
 aether-ui), with Excel's formula language checked against IronCalc's test
 workbooks, one workbook shared by a small team through an in-house server, and
 an MCP server so an AI client can drive it. Every action is a command, so it
-can also be scripted from outside in REXX (where the name comes from), and
-RexxJS is a second formula language beside Excel's. This repository has four
-parts:
+can also be scripted from outside in REXX, and RexxJS is a second formula
+language beside Excel's. This repository has four parts:
 
 | Folder | What it is | License |
 |---|---|---|

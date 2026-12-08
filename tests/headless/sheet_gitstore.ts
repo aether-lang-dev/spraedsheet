@@ -53,7 +53,7 @@ await cmds.execute("version.restore", { id: v1.id.slice(0, 7) });
 eq("restored: B1 is 2 again, no C3, nothing different from the first", [wb.sheet.input("B1"), wb.sheet.input("C3"), (await cmds.execute("version.diff", { a: v1.id.slice(0, 7) })).message], ["2", "", "no changes"]);
 
 // The difference, as a function of two texts.
-eq("a text diff: a setting, a section's entry, a list's element", diffText("# rexxsheet text 1\n@formulas\t\"excel\"\n@sheet\tS\n@names\tX\t\"A1\"\n@rules[]\t{\"a\":1}\n", "# rexxsheet text 1\n@formulas\t\"rexxjs\"\n@sheet\tS\n@names\tX\t\"A2\"\n@rules[]\t{\"a\":2}\n").map(changeLine),
+eq("a text diff: a setting, a section's entry, a list's element", diffText("# spraedsheet text 1\n@formulas\t\"excel\"\n@sheet\tS\n@names\tX\t\"A1\"\n@rules[]\t{\"a\":1}\n", "# spraedsheet text 1\n@formulas\t\"rexxjs\"\n@sheet\tS\n@names\tX\t\"A2\"\n@rules[]\t{\"a\":2}\n").map(changeLine),
   ["@formulas: \"excel\" → \"rexxjs\"", "S @names X: \"A1\" → \"A2\"", "S @rules[]: added {\"a\":2}", "S @rules[]: removed {\"a\":1}"]);
 
 // REXX.

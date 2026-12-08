@@ -27,7 +27,7 @@
  *   SAE_BUS            the sae-bus to run (default: ../sae/target/sae-bus,
  *                      beside this repository's sae link)
  *   SPREADSHEET_APP    the app's name, which finds its courier file
- *                      (default "Spreadsheet", app/app.json's name)
+ *                      (default "Spraedsheet", app/app.json's name)
  *   SAE_APPDATA_DIR    the app's data folder, when the app was started
  *                      with one (sae-bus reads it)
  *
@@ -58,7 +58,7 @@ function SPREADSHEET_ADDRESS_META() {
 function ADDRESS_SPREADSHEET_HANDLER(command, context, sourceContext) {
   const { execFile } = require('child_process');
   const bus = process.env.SAE_BUS || require('path').join(__dirname, '..', 'sae', 'target', 'sae-bus');
-  const app = process.env.SPREADSHEET_APP || 'Spreadsheet';
+  const app = process.env.SPREADSHEET_APP || 'Spraedsheet';
   return new Promise((resolve) => {
     execFile(bus, [app, String(command)], { encoding: 'utf8' }, (error, stdout, stderr) => {
       if (error) {

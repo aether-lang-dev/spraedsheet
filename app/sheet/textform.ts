@@ -2,7 +2,7 @@
 // JSON (file.ts's writeSheetFile) as lines that diff well. One cell per
 // line, sheet by sheet, rows then columns:
 //
-//   # rexxsheet text 1
+//   # spraedsheet text 1
 //   @formulas<TAB>"excel"                 a workbook setting: JSON after the tab
 //   @macros<TAB>Total<TAB>"..."           an object's entry, sorted by key
 //   @sheet<TAB>Sheet1
@@ -20,7 +20,7 @@
 // its keys sorted, so the same workbook is the same bytes.
 import { addrOf } from "./address.ts";
 
-export const TEXT_HEADER = "# rexxsheet text 1";
+export const TEXT_HEADER = "# spraedsheet text 1";
 
 // The parts of a sheet in the file's JSON; any other key belongs to the workbook.
 const SHEET_KEYS = ["cells", "names", "rules", "charts", "view", "merges", "tables", "slicers", "scenarios", "drawings", "protection", "editRanges", "autoId", "pivots"];

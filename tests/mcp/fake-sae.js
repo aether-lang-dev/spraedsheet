@@ -36,7 +36,7 @@ process.stdin.on('data', (d) => {
     const n = buf.readUInt32BE(0);
     const req = JSON.parse(buf.subarray(4, 4 + n).toString('utf8'));
     buf = buf.subarray(4 + n);
-    const r = spawnSync(process.execPath, [path.join(__dirname, 'fake-sae-bus.js'), 'Spreadsheet', req.command], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'fake-sae-bus.js'), 'Spraedsheet', req.command], { encoding: 'utf8' });
     let answer;
     try {
       answer = JSON.parse(r.stdout);

@@ -38,7 +38,7 @@ import std.url
 const SNAP_EVERY = 500
 const MAX_WAIT_S = 10
 const PRESENT_MS = 30000
-const TEXT_HEADER = "# rexxsheet text 1"
+const TEXT_HEADER = "# spraedsheet text 1"
 const SHEETS = "\t@sheet"
 
 // ---- A workbook ------------------------------------------------------------

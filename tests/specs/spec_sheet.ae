@@ -868,7 +868,7 @@ main() {
     spec.describe(fw, "spreadsheet (demo 18)") {
         spec.it("opens on an empty 10 x 20 grid with A1 selected") callback {
             b.navigate(b.test_url("/sheet"))
-            b.assert_page("Spreadsheet", "200 ", "sheet page")
+            b.assert_page("Spraedsheet", "200 ", "sheet page")
             spec.assert_true(b.wait_for_text("A1: (empty)"), "the status line")
             // The page keeps the most its heap and its widgets' callbacks reach, for the last case to ask.
             g.command("app.heap watch=1")
@@ -1590,13 +1590,13 @@ main() {
             spec.assert_true(uidriver.widget_int_field_by_id(fb, "y") - y < 6 && y - uidriver.widget_int_field_by_id(fb, "y") < 6, "the formula bar on the Name Box's row")
             spec.assert_gt(uidriver.widget_int_field_by_id(fx, "x"), uidriver.widget_int_field_by_id(nb, "x"), "fx after the Name Box")
             spec.assert_gt(uidriver.widget_int_field_by_id(fb, "x"), uidriver.widget_int_field_by_id(fx, "x"), "the formula after fx")
-            spec.assert_gt(y, uidriver.widget_int_field_by_id(uidriver.widget_id_of("text", "Spreadsheet"), "y") + 24, "under the toolbar")
+            spec.assert_gt(y, uidriver.widget_int_field_by_id(uidriver.widget_id_of("text", "Spraedsheet"), "y") + 24, "under the toolbar")
             g.goto("C3")
             spec.assert_true(uidriver.wait_body_contains("/widget/${nb}", "C3", 40), "the Name Box says the cell")
             g.goto("A1")
         }
         spec.it("the window's own padding: the page set in from its edges") callback {
-            t = uidriver.widget_id_of("text", "Spreadsheet")
+            t = uidriver.widget_id_of("text", "Spraedsheet")
             col = uidriver.widget_int_field_by_id(t, "parent")
             outer = uidriver.widget_int_field_by_id(col, "parent")
             dx = uidriver.widget_int_field_by_id(t, "x") - uidriver.widget_int_field_by_id(outer, "x")
@@ -1677,7 +1677,7 @@ main() {
         spec.it("the look above the grid, the title and the toolbar's icons, matches its screenshot for this platform (recorded when there is none)") callback {
             uidriver.post_ok("/window/resize?w=1200&h=800", "a window 1200 by 800")
             sleep(800)
-            t = uidriver.widget_id_of("text", "Spreadsheet")
+            t = uidriver.widget_id_of("text", "Spraedsheet")
             last = 0
             v, _jerr = json.parse(uidriver.get_body("/widgets"))
             i = 0

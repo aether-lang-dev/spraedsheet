@@ -58,7 +58,7 @@ const call = async (s, token, method, path, body) => {
 };
 
 // The workbook every test starts from: Sheet1 with A1..C3, Costs with B2.
-const START = "# rexxsheet text 1\n@formulas\t\"excel\"\n@sheet\tSheet1\nA1\tItem\nB1\t5\nC1\t=B1*2\nA2\tTea\nB2\t3\n@names\tQTY\t\"B1:B2\"\n@sheet\tCosts\nB2\t7\n";
+const START = "# spraedsheet text 1\n@formulas\t\"excel\"\n@sheet\tSheet1\nA1\tItem\nB1\t5\nC1\t=B1*2\nA2\tTea\nB2\t3\n@names\tQTY\t\"B1:B2\"\n@sheet\tCosts\nB2\t7\n";
 const asTriples = (changes) => changes.map((c) => [c.key, c.was, c.now]);
 let ids = 0;
 const op = (base, cmd, changes, extra = {}) => ({ id: `t${process.pid}-${++ids}`, base, cmd, structure: [], changes: asTriples(changes), ...extra });
@@ -196,7 +196,7 @@ test("history: every op that changed a cell; the text at any revision", async ()
     const h = await call(s, p.ann, "GET", `/api/books/b/history?key=${encodeURIComponent("Sheet1\tB1")}`);
     assert.deepEqual(h.json.map((e) => [e.rev, e.who, e.was, e.now]), [[1, "ann", "", "B1\t5"], [2, "ann", "B1\t5", "B1\t6"], [3, "bob", "B1\t6", "B1\t7"], [4, "ann", "B1\t7", "B1\t8"]]);
     const at3 = await call(s, p.ann, "GET", "/api/books/b/text?rev=3");
-    assert.match(at3.text, /^# rexxsheet text 1\n# revision 3\n/);
+    assert.match(at3.text, /^# spraedsheet text 1\n# revision 3\n/);
     assert.match(at3.text, /\nB1\t7\n/);
     assert.equal((await call(s, p.ann, "GET", "/api/books/b/text?rev=9")).status, 400);
     const cp = await call(s, p.ann, "POST", "/api/books/b/checkpoints/before-q3");

@@ -82,7 +82,7 @@ main() {
             b.click("Save text file")
             spec.assert_true(b.wait_for_console("sheet: saved saved.sheet.txt"), "saved")
             body, _e = fs.read("${dir}/saved.sheet.txt")
-            spec.assert_true(string.starts_with(body, "# rexxsheet text 1\n") == 1, "the header")
+            spec.assert_true(string.starts_with(body, "# spraedsheet text 1\n") == 1, "the header")
             spec.assert_contains(body, "\nA1\t2\n", "a constant on a line of its own")
             spec.assert_contains(body, "\nB1\t=A1*21\n", "a formula as typed, with no value")
             spec.assert_contains(uidriver.prompts(), "\"default_name\":\"Spec book.sheet.txt\"", "the name suggested")

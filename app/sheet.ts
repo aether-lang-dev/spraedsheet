@@ -65,7 +65,7 @@ const teamBook = teamBookOf(browserContext.currentUrl);
 // The page in one column with the window's own padding round it.
 ui.vstack {
 ui.margin(8, 12, 8, 12);
-ui.text("Spreadsheet");
+ui.text("Spraedsheet");
 if (lacking.length) ui.text(`This sae is older than the spreadsheet: it lacks ui.${lacking.join(", ui.")}. Rebuild it (../sae, its ./build.sh).`);
 if (teamBook) teamBar(sheet, teamBook);
 toolBar(sheet);

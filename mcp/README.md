@@ -41,7 +41,7 @@ stopped, a windowed one left to you).
 `SAE_BIN` names another sae to start (the default is
 `../sae/target/build/bin/sae`). With `--attach`, `SAE_BUS` names another
 `sae-bus` (the default is `../sae/target/sae-bus`), `SPREADSHEET_APP`
-another app name (default `Spreadsheet`), and `SAE_APPDATA_DIR` the app's
+another app name (default `Spraedsheet`), and `SAE_APPDATA_DIR` the app's
 data folder when it was started with one.
 
 ## Which tools: `--tools=json`, `rexx` or `all`

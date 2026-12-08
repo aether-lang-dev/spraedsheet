@@ -38,7 +38,7 @@ const ROOT = path.join(__dirname, '..');
 const SAE = process.env.SAE_DIR || path.join(ROOT, 'sae');
 const SAE_BUS = process.env.SAE_BUS || path.join(SAE, 'target', 'sae-bus');
 const SAE_BIN = process.env.SAE_BIN || path.join(SAE, 'target', 'build', 'bin', 'sae');
-const APP = 'Spreadsheet';
+const APP = 'Spraedsheet';
 
 class Refused extends Error {}
 

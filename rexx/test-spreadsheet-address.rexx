@@ -13,7 +13,7 @@
 --
 -- This demonstrates classic ARexx-style IPC
 
-SAY "RexxJS Spreadsheet - ARexx-Style Control Demo"
+SAY "Spraedsheet - ARexx-Style Control Demo"
 SAY "==============================================="
 SAY ""
 
@@ -29,7 +29,7 @@ ADDRESS SPREADSHEET
 SAY "Checking spreadsheet version..."
 'SPREADSHEET_VERSION()'
 IF RC = 0 THEN DO
-  SAY "  Spreadsheet version:" RESULT
+  SAY "  Spraedsheet version:" RESULT
 END
 SAY ""
 
