@@ -25,7 +25,7 @@ two sae on one workbook (`tests/specs/spec_team.ae`), and history in the page. s
 To do, in rough order:
 - Paul's decisions P1 to P6 (design doc section 7), decided 2026-12-09, all as recommended: a bigger heap for a team
   page (P1), TLS when given a certificate (P2), ~~undo semantics and conservative structural conflicts (P3/P4)~~ done
-  2026-12-09 (an undo of a structural op carries its structure), exports by a headless sae (P5), tokens in a file (P6).
+  2026-12-09 (an undo of a structural op carries its structure), exports by a headless sae (P5), ~~tokens in a file (P6)~~ done 2026-12-09 (`remove-person`).
 - Exports on the server: `.xlsx` and a values CSV per sheet, by a headless sae the server drives over its control channel.
 - ~~Opening from the latest snapshot plus the log's tail (the server reads the whole log at open now).~~ Done
   2026-12-09: 100,300 ops open in 9 ms, 75 replayed (design doc section 8).

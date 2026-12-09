@@ -240,7 +240,8 @@ makes a random token, writes the line and prints the token once; the person
 pastes it into the team line's sign-in field the first time, and the page
 keeps it in its origin's `storage` and sends it as `Authorization: Bearer`
 on each request it makes. The server knows who made each op from the
-token, never from what the client says. Removing the line revokes it.
+token, never from what the client says. Removing the line revokes it (`sheet-server remove-person <data> ann`
+does, and the running server refuses the token from its next request).
 
 Presence comes cheaply with the long-poll: each poll carries the cell the
 person is on, and each answer lists who polled in the last 30 seconds and
@@ -498,6 +499,13 @@ Later slices:
   team.test.js: Ann inserts a row, Bob hears it, Ann undoes it while Bob has
   not heard, Bob types A9: refused, "ann changed the shape of Sheet1 (Undo
   rows.insert ...)"; on the old code it was kept.
+- **P6 as decided** (2026-12-09): tokens per person were already the
+  `people` file (a name and the SHA-256 of the token a line, the token
+  printed once by `add-person`). Added `remove-person`, so revoking is not
+  an edit by hand; the server reads the file on each request, so the token
+  is refused at once. server.test.js: the file holds hashes only, a second
+  token for a person is refused while they have one, a removed token is
+  refused by the running server, a new one works and the old stays refused.
 
 Found on the way:
 

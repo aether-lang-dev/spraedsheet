@@ -98,6 +98,28 @@ test("no token, or one the server does not know: 401, nothing done", async () =>
   } finally { await stop(s); }
 });
 
+test("people: a token per person in the people file, as its SHA-256; one taken out is refused at once, and a new one given", async () => {
+  const p = people("people");
+  const s = await start(p.data);
+  const run = (...args) => spawnSync(BIN, args, { encoding: "utf8" });
+  try {
+    const file = readFileSync(join(p.data, "people"), "utf8");
+    assert.match(file, /^ann\t[0-9a-f]{64}\nbob\t[0-9a-f]{64}\n$/, "a name and a hash a line");
+    assert.equal(file.includes(p.bob), false, "no token kept as it is");
+    assert.equal((await call(s, p.bob, "GET", "/api/me")).json.name, "bob");
+    assert.equal(run("add-person", p.data, "bob").status, 1, "a second token for bob is refused while he has one");
+    const out = run("remove-person", p.data, "bob");
+    assert.deepEqual([out.status, out.stdout.trim()], [0, "bob removed: their token is refused from now on"]);
+    assert.equal((await call(s, p.bob, "GET", "/api/me")).status, 401, "refused by the running server");
+    assert.equal((await call(s, p.ann, "GET", "/api/me")).json.name, "ann", "ann's still good");
+    assert.equal(run("remove-person", p.data, "bob").status, 1, "not there twice");
+    const again = run("add-person", p.data, "bob").stdout.trim();
+    assert.match(again, /^[0-9a-f]{48}$/);
+    assert.equal((await call(s, again, "GET", "/api/me")).json.name, "bob");
+    assert.equal((await call(s, p.bob, "GET", "/api/me")).status, 401, "the old token stays refused");
+  } finally { await stop(s); }
+});
+
 test("two edits from one revision: different cells both kept, the same cell refused, saying whose change won", async () => {
   const p = people("cas");
   const s = await start(p.data);

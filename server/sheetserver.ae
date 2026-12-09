@@ -19,6 +19,7 @@
 //
 //   sheet-server serve <data> <app-dir> [port]
 //   sheet-server add-person <data> <name>      prints the person's token, once
+//   sheet-server remove-person <data> <name>   their token refused from then on
 //
 // State: a Library (the data folder and its open Books), each Book its own
 // revision, lines and log. Handlers run on several threads, so the Library is
@@ -1040,6 +1041,47 @@ add_person_(data: string, name: string) -> int {
     return 0
 }
 
+// A person's line taken out of the people file: their token is refused from
+// the next request on (every request reads the file). 0, or 1 saying why not.
+remove_person_(data: string, name: string) -> int {
+    path = "${data}/people"
+    text, rerr = fs.read(path)
+    if rerr != "" {
+        say_("cannot read ${path}: ${rerr}")
+        return 1
+    }
+    lines = string.string_split(text, "\n")
+    n = string.string_array_size(lines)
+    sb = strbuilder.new(256)
+    found = 0
+    i = 0
+    while i < n {
+        line = string.string_array_get(lines, i)
+        if line != "" {
+            if string.string_starts_with(line, "${name}\t") == 1 {
+                found = 1
+            } else {
+                strbuilder.append(sb, line)
+                strbuilder.append(sb, "\n")
+            }
+        }
+        i = i + 1
+    }
+    string.string_array_free(lines)
+    kept = strbuilder.finish(sb)
+    if found == 0 {
+        say_("${name} is not in ${path}")
+        return 1
+    }
+    err = write_whole_(path, kept)
+    if err != "" {
+        say_("cannot write ${path}: ${err}")
+        return 1
+    }
+    say_("${name} removed: their token is refused from now on")
+    return 0
+}
+
 // ---- HTTP ------------------------------------------------------------------------
 
 respond_(res: ptr, answer: string) {
@@ -1316,6 +1358,9 @@ main() {
     if n >= 3 && os.args_get(1) == "add-person" && n == 4 {
         exit(add_person_(os.args_get(2), os.args_get(3)))
     }
+    if n == 4 && os.args_get(1) == "remove-person" {
+        exit(remove_person_(os.args_get(2), os.args_get(3)))
+    }
     if n >= 4 && os.args_get(1) == "serve" {
         port = 8390
         if n > 4 {
@@ -1326,5 +1371,6 @@ main() {
     }
     say_("usage: sheet-server serve <data> <app-dir> [port]")
     say_("       sheet-server add-person <data> <name>")
+    say_("       sheet-server remove-person <data> <name>")
     exit(2)
 }
