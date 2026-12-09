@@ -23,8 +23,8 @@ as token hashes), the page in browser mode (`app/sheet/team.ts`, `teamtext.ts`, 
 two sae on one workbook (`tests/specs/spec_team.ae`), and history in the page. sae: each page request on a thread of its own (a held long-poll no longer holds up a scheduler core).
 
 To do, in rough order:
-- Paul's decisions P1 to P6 (design doc section 7), decided 2026-12-09, all as recommended: a bigger heap for a team
-  page (P1), ~~TLS when given a certificate (P2)~~ done 2026-12-09, ~~undo semantics and conservative structural conflicts (P3/P4)~~ done
+- Paul's decisions P1 to P6 (design doc section 7), decided 2026-12-09, all as recommended: ~~a bigger heap for a team
+  page (P1)~~ done 2026-12-09 (sae's "memory" line), ~~TLS when given a certificate (P2)~~ done 2026-12-09, ~~undo semantics and conservative structural conflicts (P3/P4)~~ done
   2026-12-09 (an undo of a structural op carries its structure), exports by a headless sae (P5), ~~tokens in a file (P6)~~ done 2026-12-09 (`remove-person`).
 - Exports on the server: `.xlsx` and a values CSV per sheet, by a headless sae the server drives over its control channel.
 - ~~Opening from the latest snapshot plus the log's tail (the server reads the whole log at open now).~~ Done

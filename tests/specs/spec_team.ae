@@ -117,6 +117,20 @@ main() {
     race.lv = "200"
 
     spec.describe(fw, "a team workbook over HTTP: two people, two sae") {
+        spec.it("the team page asks once for a workbook's memory (P1): Ann allows it and the page loads again; Bob says not now") callback {
+            as_(ann)
+            uidriver.wait_server()
+            spec.assert_true(wait_part("This page asks for up to 512 MB of memory (a page has 32). Allow it for ", 60), "Ann is asked")
+            b.click("Allow")
+            spec.assert_true(b.wait_for_console_secs("granted 512 MB of memory", 20), "kept for the origin")
+            spec.assert_true(b.wait_for_console_secs("/sheet?book=budget: memory 512 MB, granted to ", 30), "and the page loaded again with it")
+            spec.assert_true(wait_no_part("This page asks for up to 512 MB", 10), "not asked again")
+            as_(bob)
+            uidriver.wait_server()
+            spec.assert_true(wait_part("This page asks for up to 512 MB of memory", 60), "Bob is asked")
+            b.click("Not now")
+            spec.assert_true(b.wait_for_console_secs("not granted more memory", 20), "kept as refused; his page goes on at 32 MB")
+        }
         spec.it("each signs in once with their token; the page keeps it and opens the workbook") callback {
             as_(ann)
             uidriver.wait_server()

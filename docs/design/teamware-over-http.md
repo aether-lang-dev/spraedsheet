@@ -515,6 +515,17 @@ Later slices:
   answered, and a missing key refused; on the old code the extra arguments
   were ignored and nothing answered https. Not tried: a sae opening the
   team page over https from a self-signed or in-house CA.
+- **P1 as decided** (2026-12-09): sae grew a page's `"memory <MB>"` line
+  (sae's docs/app-capabilities.md, "Memory"; its spec_memory): a web page
+  that asks for more than 32 MB runs with 32 until the person has answered,
+  asked once in a bar under the address; Allow keeps the grant for the
+  origin and loads the page again with the heap it asked for, Not now is
+  kept too. The answers live in sae's storage root, outside every origin's
+  folder. `app/sheet.ts` asks for 512 MB, what app.json gives the installed
+  app (where the line changes nothing). spec_team's first step: Ann is
+  asked, allows it, her page loads again with 512 MB; Bob says not now and
+  goes on at 32 MB, as before. Without the line nobody is asked and the
+  step fails.
 
 Found on the way:
 
