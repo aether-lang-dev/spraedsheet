@@ -10,6 +10,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import https from "node:https";
 import { applyChanges, changesBetween, keyedLines, textOfLines } from "../../app/sheet/teamtext.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -96,6 +97,46 @@ test("no token, or one the server does not know: 401, nothing done", async () =>
     assert.equal(existsSync(join(p.data, "books", "x")), false);
     assert.equal((await call(s, p.bob, "GET", "/api/me")).json.name, "bob");
   } finally { await stop(s); }
+});
+
+test("TLS when given a certificate and its key: the API over https, nothing over plain http; a bad pair refused at start", async () => {
+  const p = people("tls");
+  const dir = join(p.data, "tls");
+  mkdirSync(dir, { recursive: true });
+  const cert = join(dir, "cert.pem"), key = join(dir, "key.pem");
+  const made = spawnSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=127.0.0.1"], { encoding: "utf8" });
+  assert.equal(made.status, 0, made.stderr);
+  const port = nextPort++;
+  const proc = spawn(BIN, ["serve", p.data, join(ROOT, "app"), String(port), cert, key], { stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  proc.stdout.on("data", (d) => { out += d; });
+  const ca = readFileSync(cert);
+  const get = (path, token) => new Promise((resolve) => {
+    const req = https.get({ host: "127.0.0.1", port, path, ca, agent: false, checkServerIdentity: () => undefined, headers: token ? { Authorization: `Bearer ${token}` } : {} }, (res) => {
+      let body = "";
+      res.on("data", (d) => { body += d; });
+      res.on("end", () => resolve({ status: res.statusCode, body }));
+    });
+    req.setTimeout(1000, () => req.destroy(new Error("no answer in 1 s")));
+    req.on("error", (e) => resolve({ status: 0, body: String(e) }));
+  });
+  try {
+    let info = { status: 0 };
+    for (const t0 = Date.now(); Date.now() - t0 < 5000 && info.status !== 200;) { info = await get("/api/info"); if (info.status !== 200) await sleep(50); }
+    assert.equal(info.status, 200, `https answered: ${info.body} ${out}`);
+    assert.match(out, new RegExp(`on https://127\\.0\\.0\\.1:${port}/sheet`));
+    assert.equal(JSON.parse((await get("/api/me", p.ann)).body).name, "ann", "the API over https");
+    let plain = "answered";
+    try { await fetch(`http://127.0.0.1:${port}/api/info`, { signal: AbortSignal.timeout(2000) }); } catch { plain = "not answered"; }
+    assert.equal(plain, "not answered", "plain http is not served beside it");
+  } finally {
+    const gone = new Promise((r) => proc.once("exit", r));
+    proc.kill("SIGTERM");
+    await gone;
+  }
+  const bad = spawnSync(BIN, ["serve", p.data, join(ROOT, "app"), String(nextPort++), cert, join(dir, "missing.pem")], { encoding: "utf8", timeout: 10000 });
+  assert.equal(bad.status, 1, bad.stdout);
+  assert.match(bad.stdout, /sheet-server: TLS with .*cert\.pem and .*missing\.pem: /);
 });
 
 test("people: a token per person in the people file, as its SHA-256; one taken out is refused at once, and a new one given", async () => {

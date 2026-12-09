@@ -17,7 +17,7 @@
 // snapshot is only a cache, and without one every op is replayed). The keys an op changes and
 // the text the server writes are app/sheet/teamtext.ts's.
 //
-//   sheet-server serve <data> <app-dir> [port]
+//   sheet-server serve <data> <app-dir> [port [cert.pem key.pem]]   https with a certificate
 //   sheet-server add-person <data> <name>      prints the person's token, once
 //   sheet-server remove-person <data> <name>   their token refused from then on
 //
@@ -1288,7 +1288,7 @@ route_dir_(server: ptr, site: *Site, sub: string, depth: int) {
     }
 }
 
-serve_(data: string, app: string, port: int) -> int {
+serve_(data: string, app: string, port: int, cert: string, key: string) -> int {
     if fs.exists("${app}/sheet.ts") == 0 {
         say_("sheet-server: no ${app}/sheet.ts: give the spreadsheet's app folder")
         return 2
@@ -1308,6 +1308,17 @@ serve_(data: string, app: string, port: int) -> int {
         say_("sheet-server: could not bind ${port}")
         return 1
     }
+    // TLS when given a certificate and its key (P2): every connection is then
+    // https, and a plain http one is not answered.
+    scheme = "http"
+    if cert != "" {
+        terr = http.server_set_tls(server, cert, key)
+        if terr != "" {
+            say_("sheet-server: TLS with ${cert} and ${key}: ${terr}")
+            return 1
+        }
+        scheme = "https"
+    }
     http.server_get(server, "/", redirect_sheet_, site)
     route_dir_(server, site, "", 0)
     http.server_get(server, "/api/info", api_info_, site)
@@ -1321,7 +1332,7 @@ serve_(data: string, app: string, port: int) -> int {
     http.server_get(server, "/api/books/:book/history", api_history_, site)
     http.server_get(server, "/api/books/:book/moves", api_moves_, site)
     http.server_post(server, "/api/books/:book/checkpoints/:label", api_checkpoint_, site)
-    say_("sheet-server: ${data} on http://127.0.0.1:${port}/sheet?book=<name>")
+    say_("sheet-server: ${data} on ${scheme}://127.0.0.1:${port}/sheet?book=<name>")
     // Served from a thread of its own; this one waits for SIGTERM or SIGINT,
     // then stops taking requests and snapshots every workbook (Close) before
     // it ends, so the next start opens from the head with no ops to fold.
@@ -1365,11 +1376,24 @@ main() {
         port = 8390
         if n > 4 {
             p, perr = string.to_int(os.args_get(4))
-            if perr == "" { port = p }
+            if perr != "" {
+                say_("sheet-server: ${os.args_get(4)} is not a port")
+                exit(2)
+            }
+            port = p
         }
-        exit(serve_(os.args_get(2), os.args_get(3), port))
+        cert = ""
+        key = ""
+        if n == 7 {
+            cert = os.args_get(5)
+            key = os.args_get(6)
+        } else if n != 4 && n != 5 {
+            say_("sheet-server: serve takes a certificate and its key together, after the port")
+            exit(2)
+        }
+        exit(serve_(os.args_get(2), os.args_get(3), port, cert, key))
     }
-    say_("usage: sheet-server serve <data> <app-dir> [port]")
+    say_("usage: sheet-server serve <data> <app-dir> [port [cert.pem key.pem]]")
     say_("       sheet-server add-person <data> <name>")
     say_("       sheet-server remove-person <data> <name>")
     exit(2)

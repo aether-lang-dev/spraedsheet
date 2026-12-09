@@ -506,6 +506,15 @@ Later slices:
   is refused at once. server.test.js: the file holds hashes only, a second
   token for a person is refused while they have one, a removed token is
   refused by the running server, a new one works and the old stays refused.
+- **P2 as decided** (2026-12-09): `sheet-server serve <data> <app> <port>
+  <cert.pem> <key.pem>` terminates TLS (`http.server_set_tls`): the API and
+  the pages over https, nothing over plain http on that port; a pair that
+  does not load stops the server at start, saying why. Without the pair it
+  serves plain http, as v1 does. server.test.js makes a self-signed pair
+  with openssl, reads the API over https trusting it, finds plain http not
+  answered, and a missing key refused; on the old code the extra arguments
+  were ignored and nothing answered https. Not tried: a sae opening the
+  team page over https from a self-signed or in-house CA.
 
 Found on the way:
 
