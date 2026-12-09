@@ -12,7 +12,9 @@
 //   <data>/books/<book>/checkpoints/    its text at a revision, by name
 //
 // An op is written and fsynced before it is acknowledged; at open, a torn
-// last line (no newline, or not JSON) is cut off. The keys an op changes and
+// last line (no newline, or not JSON) is cut off. A workbook opens from its
+// latest snapshot and the ops after it (the log is still the record: a
+// snapshot is only a cache, and without one every op is replayed). The keys an op changes and
 // the text the server writes are app/sheet/teamtext.ts's.
 //
 //   sheet-server serve <data> <app-dir> [port]
@@ -56,6 +58,12 @@ struct Book {
     seen: ptr       // map: person -> "<ms>\t<cell>"
     log: ptr        // the log, open for appending
     log_size: long
+    // Opened from a snapshot: ops 1 to unindexed are in `ops` and folded into
+    // `lines` (the snapshot's), not yet into lastw, touched, shaped and ids;
+    // index_back_ folds them, newest first, when an op made against an older
+    // revision needs them.
+    unindexed: int
+    opened: string  // how it was opened, for the console
 }
 
 struct Library {
@@ -261,11 +269,14 @@ book_new_(name: string, dir: string) -> *Book {
     b.seen = map.map_new()
     b.log = null
     b.log_size = 0
+    b.unindexed = 0
+    b.opened = ""
     return b
 }
 
-// A book read from its folder: every op in its log, in order, a torn last
-// line cut off. "" or why it could not be.
+// A book read from its folder: its latest snapshot (the text at a revision),
+// then the ops after it in its log, in order, a torn last line cut off; with
+// no snapshot that fits the log, every op. "" or why it could not be.
 book_open_(b: *Book) -> string {
     path = "${b.dir}/ops.log"
     if fs.exists(path) == 0 {
@@ -274,8 +285,18 @@ book_open_(b: *Book) -> string {
     }
     text, rerr = fs.read(path)
     if rerr != "" { return "cannot read ${path}: ${rerr}" }
-    long good = 0
     total = string.length(text)
+    // The whole lines: how many there are (a torn last one is not counted).
+    whole = 0
+    at = 0
+    while at < total {
+        nl = string.index_of_from(text, "\n", at)
+        if nl < 0 { break }
+        whole = whole + 1
+        at = nl + 1
+    }
+    from = snapshot_from_(b, whole)
+    long good = 0
     at = 0
     while at < total {
         nl = string.index_of_from(text, "\n", at)
@@ -284,21 +305,32 @@ book_open_(b: *Book) -> string {
             break
         }
         line = string.string_substring(text, at, nl)
-        op, perr = json.parse(line)
-        if perr != "" || op == null {
-            println("sheet-server: ${b.name}: line ${b.rev + 1} of the log is not an op (${perr}): it and what follows cut off")
-            break
-        }
-        rev = json.json_get_int(jfield_(op, "rev"))
-        if rev != b.rev + 1 {
+        if b.rev < from {
+            // Folded into the snapshot already: kept as it is, read when asked for.
+            strarr.push_copy(b.ops, line)
+            b.rev = b.rev + 1
+        } else {
+            op, perr = json.parse(line)
+            if perr != "" || op == null {
+                println("sheet-server: ${b.name}: line ${b.rev + 1} of the log is not an op (${perr}): it and what follows cut off")
+                break
+            }
+            rev = json.json_get_int(jfield_(op, "rev"))
+            if rev != b.rev + 1 {
+                json.json_free(op)
+                println("sheet-server: ${b.name}: the log jumps from revision ${b.rev} to ${rev}: cut off there")
+                break
+            }
+            note_op_(b, rev, op, line)
             json.json_free(op)
-            println("sheet-server: ${b.name}: the log jumps from revision ${b.rev} to ${rev}: cut off there")
-            break
         }
-        note_op_(b, rev, op, line)
-        json.json_free(op)
         at = nl + 1
         good = at
+    }
+    if from > 0 {
+        b.opened = "from the snapshot at ${from} and the ${b.rev - from} ops after it"
+    } else {
+        b.opened = "every op in the log"
     }
     h, oerr = fs.open(path, "r+")
     if oerr != "" { return "cannot open ${path}: ${oerr}" }
@@ -310,6 +342,131 @@ book_open_(b: *Book) -> string {
     b.log = h
     b.log_size = good
     return ""
+}
+
+// The revision of the latest snapshot that the log's `whole` lines reach,
+// its lines put in b.lines (and ops 1 to it left unindexed); 0, with
+// nothing put, when there is none or it does not read as one. A snapshot is
+// only a cache of the log, so one that does not fit is passed over, said.
+snapshot_from_(b: *Book, whole: int) -> int {
+    l, lerr = dir.list("${b.dir}/snapshots")
+    if lerr != "" { return 0 }
+    best = 0
+    n = dir.list_count(l)
+    i = 0
+    while i < n {
+        name = dir.list_get(l, i)
+        if string.length(name) == 19 && string.string_starts_with(name, "r") == 1 && string.string_ends_with(name, ".sheet.txt") == 1 {
+            r, rerr = string.to_int(string.string_substring(name, 1, 9))
+            if rerr == "" && r > best && r <= whole { best = r }
+        }
+        i = i + 1
+    }
+    if best == 0 { return 0 }
+    spath = "${b.dir}/snapshots/r${string.string_pad_start("${best}", 8, 48)}.sheet.txt"
+    text, err = fs.read(spath)
+    if err != "" {
+        println("sheet-server: ${b.name}: ${spath} cannot be read (${err}): every op read instead")
+        return 0
+    }
+    if string.string_starts_with(text, "${TEXT_HEADER}\n# revision ${best}\n") == 0 {
+        println("sheet-server: ${b.name}: ${spath} is not the text at revision ${best}: every op read instead")
+        return 0
+    }
+    keyed_lines_into_(b.lines, text)
+    b.rev = 0
+    b.unindexed = best
+    return best
+}
+
+// A text's lines by key, put in `lines` (teamtext.ts keyedLines).
+keyed_lines_into_(lines: ptr, text: string) {
+    all = string.string_split(text, "\n")
+    n = string.string_array_size(all)
+    sheet = ""
+    i = 0
+    while i < n {
+        line = string.string_array_get(all, i)
+        if string.string_ends_with(line, "\r") == 1 { line = string.string_substring(line, 0, string.length(line) - 1) }
+        if line != "" && string.string_starts_with(line, "#") == 0 {
+            t = string.index_of(line, "\t")
+            f0 = line
+            rest = ""
+            if t >= 0 {
+                f0 = string.string_substring(line, 0, t)
+                rest = string.string_substring(line, t + 1, string.length(line))
+            }
+            if f0 == "@sheet" {
+                t2 = string.index_of(rest, "\t")
+                if t2 >= 0 { sheet = string.string_substring(rest, 0, t2) } else { sheet = rest }
+                add_line_(lines, SHEETS, line, 1)
+            } else if string.string_starts_with(f0, "@") == 1 {
+                if string.string_ends_with(f0, "[]") == 1 {
+                    add_line_(lines, "${sheet}\t${f0}", line, 1)
+                } else {
+                    t2 = string.index_of(rest, "\t")
+                    if t >= 0 && t2 >= 0 {
+                        add_line_(lines, "${sheet}\t${f0}\t${string.string_substring(rest, 0, t2)}", line, 0)
+                    } else {
+                        add_line_(lines, "${sheet}\t${f0}", line, 0)
+                    }
+                }
+            } else {
+                add_line_(lines, "${sheet}\t${f0}", line, 0)
+            }
+        }
+        i = i + 1
+    }
+    string.string_array_free(all)
+}
+
+add_line_(lines: ptr, key: string, line: string, many: int) {
+    if many == 1 {
+        had, _ = map.get_string(lines, key)
+        if had != null {
+            map.put(lines, key, "${had}\n${line}")
+            return
+        }
+    }
+    map.put(lines, key, line)
+}
+
+// Ops after `base` folded into lastw, touched, shaped and ids, where a book
+// opened from a snapshot has not yet (newest first: what a later op set stays).
+index_back_(b: *Book, base: int) {
+    while b.unindexed > base {
+        rev = b.unindexed
+        op, perr = json.parse(strarr.get(b.ops, rev - 1))
+        if perr == "" && op != null {
+            changes = jfield_(op, "changes")
+            n = json.json_array_size(changes)
+            i = 0
+            while i < n {
+                c, _ = json.array_get(changes, i)
+                k0, _ = json.array_get(c, 0)
+                key = jstr_(k0)
+                if rev_in_(b.lastw, key) == 0 { map.put(b.lastw, key, "${rev}") }
+                if rev_in_(b.touched, sheet_of_(key)) == 0 { map.put(b.touched, sheet_of_(key), "${rev}") }
+                i = i + 1
+            }
+            st = jfield_(op, "structure")
+            if st != null {
+                m = json.json_array_size(st)
+                j = 0
+                while j < m {
+                    sv, _ = json.array_get(st, j)
+                    sname = jstr_(sv)
+                    if rev_in_(b.shaped, sname) == 0 { map.put(b.shaped, sname, "${rev}") }
+                    if rev_in_(b.touched, sname) == 0 { map.put(b.touched, sname, "${rev}") }
+                    j = j + 1
+                }
+            }
+            id = jstr_(jfield_(op, "id"))
+            if id != "" && rev_in_(b.ids, id) == 0 { map.put(b.ids, id, "${rev}") }
+            json.json_free(op)
+        }
+        b.unindexed = rev - 1
+    }
 }
 
 // A file written whole or not at all.
@@ -356,12 +513,13 @@ lib_open_(dir: string) -> *Library {
             name = dir.list_get(l, i)
             if valid_name_(name) == 1 {
                 b = book_new_(name, "${dir}/books/${name}")
+                t0 = os.now_unix_ms()
                 why = book_open_(b)
                 if why != "" {
                     println("sheet-server: ${name}: ${why}")
                 } else {
                     map.put(lib.books, name, b as ptr)
-                    println("sheet-server: ${name}: revision ${b.rev}")
+                    println("sheet-server: ${name}: revision ${b.rev} (${b.opened}), ${os.now_unix_ms() - t0} ms")
                 }
             }
             i = i + 1
@@ -386,6 +544,37 @@ jquote_(s: string) -> string {
     out, _ = json.encode(n)
     json.json_free(n)
     return out
+}
+
+// The revision that last changed `key`: as indexed, else the newest
+// unindexed op that changed it (a book opened from a snapshot); 0 for none.
+last_writer_(b: *Book, key: string) -> int {
+    known = rev_in_(b.lastw, key)
+    if known > 0 { return known }
+    needle = jquote_(key)
+    rev = b.unindexed
+    while rev > 0 {
+        line = strarr.get(b.ops, rev - 1)
+        if string.contains(line, needle) == 1 {
+            op, perr = json.parse(line)
+            if perr == "" && op != null {
+                changes = jfield_(op, "changes")
+                n = json.json_array_size(changes)
+                i = 0
+                found = 0
+                while i < n {
+                    c, _ = json.array_get(changes, i)
+                    k0, _ = json.array_get(c, 0)
+                    if jstr_(k0) == key { found = 1 }
+                    i = i + 1
+                }
+                json.json_free(op)
+                if found == 1 { return rev }
+            }
+        }
+        rev = rev - 1
+    }
+    return 0
 }
 
 // A conflict's answer: which key, and the op that last changed it.
@@ -420,12 +609,14 @@ lib_append_(lib: *Library, name: string, who: string, body: string, now: long) -
 lib_append_op_(b: *Book, who: string, op: ptr, now: long) -> string {
     id = jstr_(jfield_(op, "id"))
     if id == "" { return answer_(400, "{\"error\":\"an op needs an id\"}") }
-    had = rev_in_(b.ids, id)
-    if had > 0 { return answer_(200, "{\"rev\":${had},\"again\":true}") }
     bn = jfield_(op, "base")
     if bn == null { return answer_(400, "{\"error\":\"an op needs the revision it was made against (base)\"}") }
     base = json.json_get_int(bn)
     if base < 0 || base > b.rev { return answer_(400, "{\"error\":\"base ${base} is not a revision of this workbook (it is at ${b.rev})\"}") }
+    // What happened after the base: the ids kept since (a retry was kept after its base), and every sheet's changes.
+    index_back_(b, base)
+    had = rev_in_(b.ids, id)
+    if had > 0 { return answer_(200, "{\"rev\":${had},\"again\":true}") }
     changes = jfield_(op, "changes")
     if changes == null || json.json_type(changes) != json.JSON_ARRAY { return answer_(400, "{\"error\":\"an op needs its changes\"}") }
     st = jfield_(op, "structure")
@@ -442,7 +633,7 @@ lib_append_op_(b: *Book, who: string, op: ptr, now: long) -> string {
         was = jstr_(k1)
         cur, _ = map.get_string(b.lines, key)
         if cur == null { cur = "" }
-        if cur != was { return conflict_(b, key, rev_in_(b.lastw, key), "changed") }
+        if cur != was { return conflict_(b, key, last_writer_(b, key), "changed") }
         // A sheet whose shape changed since the op's base: its addresses moved.
         sh = rev_in_(b.shaped, sheet_of_(key))
         if sh > base { return conflict_(b, key, sh, "reshaped") }

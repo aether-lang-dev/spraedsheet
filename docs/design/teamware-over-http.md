@@ -358,9 +358,9 @@ Differences from the design:
   later waiting edits with it; that lost a burst of typing for one conflict.
   The later ones are sent as they are, and the server refuses any whose
   lines the refused one had changed.
-- **The server re-reads the whole log at open** (the snapshots are for people,
-  tools and time travel, not yet for opening). Fine for a team's workbooks;
-  a log of millions of ops would want the snapshot plus its tail.
+- **The server opened a workbook by re-reading its whole log** until
+  2026-12-09; it opens from the latest snapshot and the log's tail now
+  (below).
 - **History is by address.** A row insert or a sort moves cells, and the
   history of B2 lists what was put at B2, whichever cell that was then.
 - **The team line is two lines**: the workbook and its revision (and who is
@@ -394,6 +394,30 @@ Later slices:
   edits, one for each kind that is not, the text equal to the server's) and
   team.test.js's mixed edits (each person's read-backs counted: 1 and 1
   with the change, 6 and 5 without) fail without it.
+- **Opening from the latest snapshot and the log's tail** (2026-12-09): the
+  newest `snapshots/rNNNNNNNN.sheet.txt` the log reaches (its header names
+  the same revision) is read as the workbook's lines, the ops after it are
+  folded as before (a torn last line still cut off), and the ops before it
+  are kept as their log lines unparsed (`since`, history and the text at a
+  revision read them as before). What compare-and-set needs from before the
+  snapshot is worked out when an op asks for it: an op made against
+  revision `base` folds the ops after `base` into the last-writer, sheet
+  and id indexes first (newest first, once), so a retried op is still
+  recognised and a sheet reshaped before the snapshot still refuses an op
+  made before that; a refusal names the op that last changed the key by
+  looking back through the log for it. A snapshot that does not read as
+  the text at its revision, or that the log does not reach, is passed over
+  (said on the console) and every op is replayed. Named checkpoints are not
+  used for opening (their revision is only inside them). The server says
+  how it opened, and how long it took, on its console. Measured on the Mac
+  (the server's own clock, the log read to the workbook ready; one-cell ops,
+  about 180 bytes a line): 5,200 ops 4 ms replayed, 1 ms from the snapshot;
+  20,300 ops 15 ms and 3 ms; 100,300 ops (18 MB) 75 ms and 9 ms (what is left
+  is reading the log and keeping its lines). server.test.js's long log
+  (5,200 ops from two people over HTTP, an early retry, an early last
+  writer and an early change of a sheet's shape) is opened both ways and
+  must give the same workbook, history and answers; without the folding on
+  demand, the retry is refused and the refusal names nobody.
 
 Found on the way:
 

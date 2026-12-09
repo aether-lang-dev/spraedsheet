@@ -227,6 +227,70 @@ test("a torn last line (a write cut short) is cut off at open, said, and the log
   } finally { await stop(s); }
 });
 
+test("a long log opens from its latest snapshot and the ops after it: the same workbook, history, refusals and retries as every op replayed", async () => {
+  const p = people("long");
+  let s = await start(p.data);
+  const N = Number(process.env.SHEET_LONG_OPS ?? 5200);
+  const start3 = `${START}@sheet\tShape\nA1\tx\n`;
+  await create(s, p.ann, "b", start3);
+  const lines = keyedLines(start3);
+  let rev = 1;
+  const send = async (token, cmd, changes, extra = {}) => {
+    const o = op(rev, cmd, changes, extra);
+    const r = await call(s, token, "POST", "/api/books/b/ops", o);
+    assert.equal(r.status, 200, r.text);
+    applyChanges(lines, changes);
+    rev = r.json.rev;
+    return o;
+  };
+  // Early on: Bob's Costs!Z1 (never changed again), and a change of Shape's shape (nothing on Shape after it).
+  await send(p.ann, "cell.set cell=A1 input=first", [cellChange(lines, "Sheet1", "A1", "first")]);
+  const early = await send(p.bob, "cell.set cell=Z1 input=bob", [cellChange(lines, "Costs", "Z1", "bob")]);
+  const earlyRev = rev;
+  await send(p.ann, "rows.insert at=1 count=1", [cellChange(lines, "Shape", "A2", "x"), cellChange(lines, "Shape", "A1", "")], { structure: ["Shape"] });
+  const shapedRev = rev;
+  // Then thousands of edits, on two sheets, from both, a row insert now and then.
+  while (rev < N) {
+    const n = rev;
+    const sheet = n % 3 ? "Sheet1" : "Costs", cell = `${"ABCDEFGH"[n % 8]}${10 + (n % 400)}`;
+    await send(n % 2 ? p.ann : p.bob, `cell.set cell=${cell} input=${n}`, [cellChange(lines, sheet, cell, String(n))], n % 997 === 0 ? { structure: [sheet] } : {});
+  }
+  const text = (await call(s, p.ann, "GET", "/api/books/b")).json.text;
+  assert.equal(text, textOfLines(lines));
+  const historyOf = async (key) => (await call(s, p.ann, "GET", `/api/books/b/history?key=${encodeURIComponent(key)}`)).text;
+  const hist = await historyOf("Sheet1\tB11");
+  const snaps = join(p.data, "books", "b", "snapshots");
+  const latest = Math.floor(N / 500) * 500;
+  assert.ok(existsSync(join(snaps, `r${String(latest).padStart(8, "0")}.sheet.txt`)), `a snapshot at ${latest}`);
+  // What a person far behind, or retrying, is told: the same however the workbook was opened.
+  const asks = async () => [
+    await call(s, p.bob, "POST", "/api/books/b/ops", early),
+    await call(s, p.ann, "POST", "/api/books/b/ops", op(rev, "cell.set cell=Z1 input=ann", [{ key: "Costs\tZ1", was: "", now: "Z1\tann" }])),
+    await call(s, p.ann, "POST", "/api/books/b/ops", op(shapedRev - 1, "cell.set cell=B1 input=late", [cellChange(lines, "Shape", "B1", "late")])),
+  ].map((r) => [r.status, r.json.rev, r.json.again, r.json.conflict && { ...r.json.conflict, at: typeof r.json.conflict.at }]);
+  const expected = [
+    [200, earlyRev, true, undefined],
+    [409, rev, undefined, { key: "Costs\tZ1", why: "changed", rev: earlyRev, who: "bob", at: "number", cmd: "cell.set cell=Z1 input=bob" }],
+    [409, rev, undefined, { key: "Shape\tB1", why: "reshaped", rev: shapedRev, who: "ann", at: "number", cmd: "rows.insert at=1 count=1" }],
+  ];
+  const opened = async (how) => {
+    await stop(s, "SIGKILL");
+    s = await start(p.data);
+    const m = new RegExp(`b: revision ${rev} \\(${how}\\), (\\d+) ms`).exec(s.out);
+    assert.ok(m, `opened ${how}: ${s.out}`);
+    const g = await call(s, p.ann, "GET", "/api/books/b");
+    assert.deepEqual([g.json.rev, g.json.text === text, await historyOf("Sheet1\tB11") === hist], [rev, true, true], `opened ${how}: the same workbook and history`);
+    assert.deepEqual(await asks(), expected, `opened ${how}: the same answers`);
+    return Number(m[1]);
+  };
+  try {
+    const fromSnapshot = await opened(`from the snapshot at ${latest} and the ${rev - latest} ops after it`);
+    rmSync(snaps, { recursive: true });
+    const replayed = await opened("every op in the log");
+    console.log(`a log of ${rev} ops opened in ${fromSnapshot} ms from its snapshot and tail, ${replayed} ms replaying every op`);
+  } finally { await stop(s); }
+});
+
 test("killed mid-stream (SIGKILL while two people send): every acknowledged op is there after a restart, and the text is the log folded", async () => {
   const p = people("kill");
   let s = await start(p.data);

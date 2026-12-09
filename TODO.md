@@ -26,7 +26,8 @@ To do, in rough order:
 - Paul's decisions P1 to P6 (design doc section 7): a bigger heap for a team page, TLS, undo semantics, conservative
   structural conflicts, exports by a headless sae, tokens in a file.
 - Exports on the server: `.xlsx` and a values CSV per sheet, by a headless sae the server drives over its control channel.
-- Opening from the latest snapshot plus the log's tail (the server reads the whole log at open now).
+- ~~Opening from the latest snapshot plus the log's tail (the server reads the whole log at open now).~~ Done
+  2026-12-09: 100,300 ops open in 9 ms, 75 replayed (design doc section 8).
 - ~~Another person's plain cell edits applied to the cells, not by re-reading the workbook (46 ms at 2,000 cells now).~~
   Done 2026-12-09: 12/50/130 ms at 500/2,000/5,000 cells before, 0/2/6 after (design doc section 8); anything but a
   plain cell edit is still read back.
