@@ -19,6 +19,9 @@
 //
 //   sheet-server serve <data> <app-dir> [port [cert.pem key.pem]]   https with a certificate
 //   sheet-server add-person <data> <name>      prints the person's token, once
+//
+// Exports (GET /api/books/<b>/export) run the app itself in a sae with no
+// window: SHEET_SAE names it, else <app-dir>/../sae/target/build/bin/sae.
 //   sheet-server remove-person <data> <name>   their token refused from then on
 //
 // State: a Library (the data folder and its open Books), each Book its own
@@ -39,6 +42,9 @@ import std.cryptography
 import std.url
 import std.signal
 import std.io
+import std.ipc
+import std.list
+import std.encoding
 
 const SNAP_EVERY = 500
 const MAX_WAIT_S = 10
@@ -85,6 +91,7 @@ struct Site {
     lib: ptr
     data: string
     app: string
+    sae: string     // the sae that makes exports (SHEET_SAE, else the one beside the app)
 }
 
 // A string held in a map as the revision it says.
@@ -1233,6 +1240,190 @@ api_moves_(req: ptr, res: ptr, ud: ptr) {
     respond_(res, ask_(site, a, err))
 }
 
+// ---- Exports (P5): the spreadsheet's own writers, in a headless sae --------------
+
+const EXPORT_START_MS = 60000
+const EXPORT_ANSWER_MS = 30000
+const EXPORT_MOST = 67108864
+
+// One request to the app on its control channel (sae's docs/app-backend.md):
+// a frame {"id", "command"} out, frames in until the one with that id (the
+// "serving" event and any other skipped). Its result as JSON text, or why not.
+channel_ask_(wr: int, rd: int, id: int, command: string) -> (string, string) {
+    werr = ipc.write_frame(wr, "{\"id\":${id},\"command\":${jquote_(command)}}")
+    if werr != "" { return "", "the exporting sae did not take the request: ${werr}" }
+    while 1 == 1 {
+        data, rerr = ipc.read_frame_timeout(rd, EXPORT_MOST, EXPORT_ANSWER_MS)
+        if rerr != "" { return "", "the exporting sae did not answer: ${rerr}" }
+        a, perr = json.parse(data)
+        if perr == "" && a != null {
+            idn = jfield_(a, "id")
+            if idn != null && json.json_get_int(idn) == id {
+                okn = jfield_(a, "success")
+                ok = 0
+                if okn != null && json.json_type(okn) == json.JSON_BOOL { ok = json.json_get_bool(okn) }
+                if ok == 0 {
+                    why = jstr_(jfield_(a, "error"))
+                    json.json_free(a)
+                    return "", why
+                }
+                res = jfield_(a, "result")
+                out = ""
+                if res != null {
+                    enc, _e = json.encode(res)
+                    out = enc
+                }
+                json.json_free(a)
+                return out, ""
+            }
+            json.json_free(a)
+        }
+    }
+    return "", "unreachable"
+}
+
+// A JSON string's text.
+json_text_(j: string) -> string {
+    n, err = json.parse(j)
+    if err != "" || n == null { return "" }
+    out = jstr_(n)
+    json.json_free(n)
+    return out
+}
+
+rexx_quote_(s: string) -> string {
+    q = string.from_char(34)
+    doubled = string.string_replace_all(s, q, "${q}${q}")
+    return "${q}${doubled}${q}"
+}
+
+// The workbook `text` as `format` ("xlsx", or "csv" of `sheet`'s values,
+// the first sheet's when ""), by the app itself: a sae with no window started
+// on its control channel, the text opened (IMPORTTEXT), the file written by
+// the app's writer (SAVEXLSX, EXPORTCSV). (bytes, why not).
+export_(site: *Site, text: string, format: string, sheet: string) -> (string, string) {
+    tag, _te = cryptography.random_hex(4)
+    dir = "${site.data}/exports/${os.now_unix_ms()}-${tag}"
+    merr = fs.mkdir_p(dir)
+    if merr != "" { return "", "cannot make ${dir}: ${merr}" }
+    args = list.new()
+    list.add(args, "--app")
+    list.add(args, site.app)
+    list.add(args, "--control-stdio")
+    env = list.new()
+    // This process's environment but what would make the sae another one's
+    // (its data folder, a window, a test driver's port).
+    envs = string.string_split(string.join(os.environ(), "\n"), "\n")
+    ne = string.string_array_size(envs)
+    k = 0
+    while k < ne {
+        e = string.string_array_get(envs, k)
+        if e != "" && string.string_starts_with(e, "SAE_APPDATA_DIR=") == 0 && string.string_starts_with(e, "AETHER_UI_HEADLESS=") == 0 && string.string_starts_with(e, "AETHER_UI_TEST_PORT=") == 0 { list.add(env, e) }
+        k = k + 1
+    }
+    string.string_array_free(envs)
+    list.add(env, "AETHER_UI_HEADLESS=1")
+    list.add(env, "SAE_APPDATA_DIR=${dir}/appdata")
+    wr, rd, pid, serr = os.run_stdio(site.sae, args, env, os.STDERR_FILE, "${dir}/sae.log")
+    list.free(args)
+    list.free(env)
+    if serr != "" { return "", "the exporting sae (${site.sae}) did not start: ${serr}" }
+    out = ""
+    why = ""
+    // Until a page serves: the "serving" event.
+    serving = 0
+    while serving == 0 && why == "" {
+        data, rerr = ipc.read_frame_timeout(rd, EXPORT_MOST, EXPORT_START_MS)
+        if rerr != "" {
+            why = "the exporting sae did not start serving: ${rerr} (its log: ${dir}/sae.log)"
+        } else if string.contains(data, "\"serving\"") == 1 {
+            serving = 1
+        }
+    }
+    if why == "" {
+        b64 = encoding.base64_encode(string.bytes(text))
+        _r, e1 = channel_ask_(wr, rd, 1, "IMPORTTEXT(BASE64_DECODE('${b64}'))")
+        why = e1
+    }
+    if why == "" && sheet != "" {
+        _s, e2 = channel_ask_(wr, rd, 2, "SETACTIVESHEET(${rexx_quote_(sheet)})")
+        why = e2
+    }
+    if why == "" {
+        if format == "xlsx" {
+            r, e3 = channel_ask_(wr, rd, 3, "SAVEXLSX()")
+            why = e3
+            if why == "" {
+                bytes, derr = encoding.base64_decode(json_text_(r))
+                if derr != "" { why = "the xlsx came back as something other than base64" } else { out = bytes }
+            }
+        } else {
+            r, e3 = channel_ask_(wr, rd, 3, "EXPORTCSV()")
+            why = e3
+            if why == "" { out = json_text_(r) }
+        }
+    }
+    // End of input ends a sae with no window; one that does not go is ended.
+    _c1 = io.fd_close(wr)
+    _w, timed_out, _we = os.wait_pid_timeout(pid, 10)
+    if timed_out != 0 {
+        _k = os.kill(pid, signal.SIGKILL())
+        _w2, _e = os.wait_pid(pid)
+    }
+    _c2 = io.fd_close(rd)
+    if why == "" { _t = fs.remove_tree(dir) }
+    return out, why
+}
+
+// GET /api/books/<b>/export?format=xlsx|csv[&sheet=S][&rev=R]
+api_export_(req: ptr, res: ptr, ud: ptr) {
+    site = ud as *Site
+    if signed_in_(site, req, res) == "" { return }
+    lib = site.lib
+    book = param_(req, "book")
+    format = query_(req, "format")
+    if format != "xlsx" && format != "csv" {
+        respond_(res, answer_(400, "{\"error\":\"format is xlsx or csv\"}"))
+        return
+    }
+    rev = query_int_(req, "rev", 0)
+    text = ""
+    if rev == 0 {
+        a, err = lib ? Get { book: book }
+        got = ask_(site, a, err)
+        if string.string_starts_with(got, "200\n") == 0 {
+            respond_(res, got)
+            return
+        }
+        n, _p = json.parse(string.string_substring(got, 4, string.length(got)))
+        text = jstr_(jfield_(n, "text"))
+        json.json_free(n)
+    } else {
+        a, err = lib ? TextAt { book: book, rev: rev }
+        got = ask_(site, a, err)
+        if string.string_starts_with(got, "200\n") == 0 {
+            respond_(res, got)
+            return
+        }
+        text = string.string_substring(got, 4, string.length(got))
+    }
+    body, why = export_(site, text, format, query_(req, "sheet"))
+    if why != "" {
+        respond_(res, answer_(502, "{\"error\":${jquote_("the export could not be made: ${why}")}}"))
+        return
+    }
+    http.response_set_status(res, 200)
+    http.response_set_header(res, "Cache-Control", "no-store")
+    if format == "xlsx" {
+        http.response_set_header(res, "Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        http.response_set_header(res, "Content-Disposition", "attachment; filename=\"${book}.xlsx\"")
+        http.response_set_body_bytes(res, string.bytes(body))
+    } else {
+        http.response_set_header(res, "Content-Type", "text/csv; charset=utf-8")
+        http.response_set_body(res, body)
+    }
+}
+
 api_checkpoint_(req: ptr, res: ptr, ud: ptr) {
     site = ud as *Site
     if signed_in_(site, req, res) == "" { return }
@@ -1303,6 +1494,9 @@ serve_(data: string, app: string, port: int, cert: string, key: string) -> int {
     site.lib = lib
     site.data = string.concat(data, "")
     site.app = string.concat(app, "")
+    site.sae = string.concat(app, "/../sae/target/build/bin/sae")
+    se = os.getenv("SHEET_SAE")
+    if se != null && se != "" { site.sae = string.concat(se, "") }
     server = http.server_create(port)
     if server == 0 {
         say_("sheet-server: could not bind ${port}")
@@ -1331,6 +1525,7 @@ serve_(data: string, app: string, port: int, cert: string, key: string) -> int {
     http.server_get(server, "/api/books/:book/text", api_text_, site)
     http.server_get(server, "/api/books/:book/history", api_history_, site)
     http.server_get(server, "/api/books/:book/moves", api_moves_, site)
+    http.server_get(server, "/api/books/:book/export", api_export_, site)
     http.server_post(server, "/api/books/:book/checkpoints/:label", api_checkpoint_, site)
     say_("sheet-server: ${data} on ${scheme}://127.0.0.1:${port}/sheet?book=<name>")
     // Served from a thread of its own; this one waits for SIGTERM or SIGINT,

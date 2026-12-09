@@ -139,6 +139,33 @@ test("TLS when given a certificate and its key: the API over https, nothing over
   assert.match(bad.stdout, /sheet-server: TLS with .*cert\.pem and .*missing\.pem: /);
 });
 
+test("exports (P5): the workbook as xlsx and as a CSV of a sheet's values, made by the app itself in a headless sae, at the head or any revision", async () => {
+  const p = people("export");
+  const s = await start(p.data);
+  try {
+    await create(s, p.ann, "b");
+    const ch = [cellChange(keyedLines(START), "Sheet1", "B1", "6")];
+    assert.equal((await call(s, p.ann, "POST", "/api/books/b/ops", op(1, "cell.set cell=B1 input=6", ch))).status, 200);
+    const get = (q) => fetch(`${s.url}/api/books/b/export?${q}`, { headers: { Authorization: `Bearer ${p.ann}` } });
+    let r = await get("format=csv");
+    assert.deepEqual([r.status, r.headers.get("content-type"), await r.text()], [200, "text/csv; charset=utf-8", "Item,6,12\nTea,3,"], "the first sheet's values, its formula worked out by the app");
+    r = await get("format=csv&rev=1");
+    assert.equal(await r.text(), "Item,5,10\nTea,3,", "as it was at revision 1");
+    r = await get("format=csv&sheet=Costs");
+    assert.equal(await r.text(), ",\n,7", "another sheet");
+    r = await get("format=xlsx");
+    const xlsx = Buffer.from(await r.arrayBuffer());
+    assert.deepEqual([r.status, r.headers.get("content-type"), r.headers.get("content-disposition")],
+      [200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", 'attachment; filename="b.xlsx"']);
+    assert.deepEqual([xlsx.subarray(0, 2).toString(), xlsx.includes("xl/workbook.xml"), xlsx.includes("xl/worksheets/sheet2.xml")], ["PK", true, true], "a zip with both sheets");
+    assert.equal((await get("format=pdf")).status, 400);
+    r = await get("format=csv&sheet=Nowhere");
+    assert.equal(r.status, 502);
+    assert.match((await r.json()).error, /^the export could not be made: /);
+    assert.equal((await fetch(`${s.url}/api/books/b/export?format=csv`)).status, 401, "signed in only");
+  } finally { await stop(s); }
+});
+
 test("people: a token per person in the people file, as its SHA-256; one taken out is refused at once, and a new one given", async () => {
   const p = people("people");
   const s = await start(p.data);

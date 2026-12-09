@@ -283,6 +283,7 @@ API (JSON; every `/api` request but `GET /api/info` needs the bearer token):
 | `GET /api/books/<b>/history?key=K` | every op that changed key K: `[{rev, who, at, cmd, was, now}]` |
 | `GET /api/books/<b>/moves` | every op that moved cells: `[{rev, who, at, cmd, moves}]` |
 | `POST /api/books/<b>/checkpoints/<label>` | `{rev}` |
+| `GET /api/books/<b>/export?format=xlsx\|csv[&sheet=S][&rev=R]` | the workbook (at R, else now) as an `.xlsx`, or a sheet's values as CSV (the first sheet's without S), made by the app in a headless sae (P5) |
 
 ## 7. Decisions for Paul
 
@@ -526,6 +527,27 @@ Later slices:
   asked, allows it, her page loads again with 512 MB; Bob says not now and
   goes on at 32 MB, as before. Without the line nobody is asked and the
   step fails.
+- **P5 as decided: exports** (2026-12-09): `GET .../export?format=xlsx|csv`
+  takes the workbook's text (now, or at `rev=`) and has the spreadsheet
+  itself write it: the server starts a sae with no window on the app's
+  pages it serves (`sae --app <app-dir> --control-stdio`,
+  `AETHER_UI_HEADLESS=1`, a data folder of its own under `<data>/exports/`,
+  `SHEET_SAE` names the sae, else the one beside the app), speaks sae's
+  control channel to it (std.ipc frames on its stdin and stdout, as the
+  CLI and the MCP server do), opens the text (`IMPORTTEXT`), picks the sheet
+  (`SETACTIVESHEET`) and asks for the file (`SAVEXLSX`, or `EXPORTCSV`, what
+  the cells show), then closes its input, which ends it. No second
+  implementation: the xlsx is the app's own writer's. One export is one sae
+  for about a second on the Mac (1.2 s for a CSV, 1.0 s for an xlsx, the
+  sae's start most of it), in the request's own handler thread, outside the
+  library actor. A failure answers 502 with the app's reason, and the
+  export's folder (its sae's log) is kept. server.test.js: the CSV's
+  formula worked out by the app (`Item,6,12`), the same at revision 1
+  (`Item,5,10`), another sheet's values, an xlsx with both sheets, a bad
+  format 400, an unknown sheet 502, not signed in 401; on the old code
+  there was no such request. Not built: the page offering the download
+  (sae's browser mode has no `documents` to save to; an export is a link a
+  person or a script fetches with their token).
 
 Found on the way:
 
