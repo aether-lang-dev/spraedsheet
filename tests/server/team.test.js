@@ -248,6 +248,46 @@ test("mixed edits from both (plain cell edits set in the cells, the rest read ba
   } finally { ann.team.close(); bob.team.close(); await s.stop(); }
 });
 
+test("history follows a cell through a row inserted above it, a sort, and an undone insert", async () => {
+  const s = await server("follow");
+  const ann = await person(s, "ann", "b", ["cell.set cell=A1 input=x"]);
+  const bob = await person(s, "bob", "b");
+  const both = () => until("both settled", () => settled(ann) && settled(bob) && ann.team.rev === bob.team.rev);
+  const seen = async (p, key) => {
+    const h = await p.team.history(key);
+    assert.equal(typeof h, "object", String(h));
+    return h.map((e) => [e.rev, e.who, e.moved ?? e.now]);
+  };
+  try {
+    await ann.run("cell.set cell=B5 input=1");
+    await both();
+    await bob.run("cell.set cell=B5 input=2");
+    await both();
+    await ann.run("rows.insert at=3 count=1");
+    await both();
+    assert.equal(bob.wb.sheet.input("B6"), "2", "B5 moved down to B6");
+    await bob.run("cell.set cell=B6 input=3");
+    await both();
+    // B6's history is B5's, then the insert that moved it, then what came after.
+    assert.deepEqual(await seen(bob, "Sheet1\tB6"), [[2, "ann", "B5\t1"], [3, "bob", "B5\t2"], [4, "ann", "B5"], [5, "bob", "B6\t3"]]);
+    assert.deepEqual(await seen(ann, "Sheet1\tB3"), [[4, "ann", ""]], "the inserted row's cell begins with the insert");
+    // A sort moves rows: C3 now holds what was typed into C1.
+    for (const [cell, v] of [["C1", "30"], ["C2", "10"], ["C3", "20"]]) await ann.run(`cell.set cell=${cell} input=${v}`);
+    await ann.run("data.sortAscending range=C1:C3 by=C");
+    await both();
+    assert.equal(bob.wb.sheet.input("C3"), "30");
+    assert.deepEqual(await seen(bob, "Sheet1\tC3"), [[6, "ann", "C1\t30"], [9, "ann", "C1"]]);
+    // An undone insert: Bob inserts a row, then undoes it; B6 (B7 in between) keeps its history.
+    await bob.run("rows.insert at=1 count=1");
+    await both();
+    assert.equal(ann.wb.sheet.input("B7"), "3");
+    assert.equal((await bob.cmds.execute("edit.undo")).ok, true);
+    await both();
+    assert.equal(ann.wb.sheet.input("B6"), "3");
+    assert.deepEqual((await seen(ann, "Sheet1\tB6")).map(([rev, , what]) => [rev, what]), [[2, "B5\t1"], [3, "B5\t2"], [4, "B5"], [5, "B6\t3"], [10, "B6"], [11, "B7"]]);
+  } finally { ann.team.close(); bob.team.close(); await s.stop(); }
+});
+
 test("history: who changed a cell, oldest first; the workbook at an earlier revision, read back as a workbook", async () => {
   const s = await server("history");
   const ann = await person(s, "ann", "b", ["cell.set cell=B2 input=1"]);

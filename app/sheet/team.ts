@@ -16,6 +16,10 @@ import { field, textOfFile, unfield } from "./textform.ts";
 import type { Commands, Outcome, Params } from "./commands.ts";
 import type { Workbook } from "./workbook.ts";
 import { parseLine } from "./recorder.ts";
+import { addrOf, keyOf } from "./address.ts";
+import type { Addr } from "./address.ts";
+import { undone, whereTo } from "./moves.ts";
+import type { Move } from "./moves.ts";
 
 export interface Answer {
   readonly status: number;   // 0: nothing came back
@@ -41,11 +45,20 @@ export const RESHAPING = new Set(["rows.insert", "rows.delete", "columns.insert"
 // The commands that would put another workbook in this one's place.
 const REPLACING = new Set(["file.open", "file.new", "file.importText", "file.import"]);
 
+// A structural edit an op made, on a sheet (its name as a key has it).
+export interface SheetMove { readonly sheet: string; readonly move: Move }
+
+// What the history of a cell lists: a kept change to it, or (moved) where it
+// was before a structural edit moved it here ("" when the edit made it: an
+// inserted row, a place a moved block left).
+export interface Changed { readonly rev: number; readonly who: string; readonly at: number; readonly cmd: string; readonly was: string; readonly now: string; readonly moved?: string }
+
 interface Op {
   readonly id: string;
   readonly cmd: string;
   readonly structure: readonly string[];
   readonly changes: readonly Change[];
+  readonly moves?: readonly SheetMove[];
   readonly undo?: true;       // a take-back of this person's own edit
   readonly redo?: true;
 }
@@ -89,6 +102,8 @@ export class TeamBook implements TeamHook {
   #notice = "";
   people: Person[] = [];
   where: () => string = () => "";
+  // The structural edits the command running made (Workbook.onMove), for its op.
+  readonly #moves: SheetMove[] = [];
   #sending = false;
   #following = false;
   #closed = false;
@@ -108,6 +123,7 @@ export class TeamBook implements TeamHook {
     this.#send = send;
     this.name = name;
     this.#me = me;
+    wb.onMove = (sheet, move) => { this.#moves.push({ sheet: field(sheet), move }); };
   }
 
   #serial<T>(fn: () => Promise<T>): Promise<T> {
@@ -161,6 +177,7 @@ export class TeamBook implements TeamHook {
   // Asked before each command: refused in a team workbook, or Undo and Redo
   // done here (they take back this person's own kept edits).
   async before(id: string, _params: Params): Promise<Outcome | null> {
+    this.#moves.length = 0;
     if (REPLACING.has(id)) return { ok: false, message: `${this.name} is a team workbook: open another one beside it instead (New Workbook)`, changed: [] };
     if (id === "edit.undo") return this.#serial(() => this.#takeBack());
     if (id === "edit.redo") return this.#serial(() => this.#doAgain());
@@ -175,18 +192,52 @@ export class TeamBook implements TeamHook {
   edited(cmd: string, done: readonly TeamEdit[]): void {
     const now = keyedLines(this.#text());
     const changes = changesBetween(this.#local, now);
+    const moves = this.#moves.splice(0);
     if (!changes.length) return;
     this.#local = now;
     this.#undone.length = 0;
     if (this.#notice) { this.#notice = ""; this.onChange(); }
     const structure = [...new Set(done.filter((d) => RESHAPING.has(d.id) || d.cut).map((d) => field(d.sheet)))];
-    this.#pending.push({ id: this.#id(), cmd, structure, changes });
+    this.#pending.push({ id: this.#id(), cmd, structure, changes, ...(moves.length ? { moves } : {}) });
     this.#pump();
   }
 
-  // Every kept change to `key`, oldest first, as the server's log has them;
-  // or why not.
-  async history(key: string): Promise<{ rev: number; who: string; at: number; cmd: string; was: string; now: string }[] | string> {
+  // Every kept change to the cell (or other key) `key`, oldest first, as the
+  // server's log has them; a cell followed back through the rows and columns
+  // inserted, deleted and moved and the sorts that brought it here (each such
+  // move an entry of its own, where it was before). Or why not.
+  async history(key: string): Promise<Changed[] | string> {
+    const sheet = sheetOfKey(key), cell = addrOf(key.slice(sheet.length + 1));
+    if (!cell) return this.#changesTo(key);
+    const a = await this.#send("GET", `/api/books/${this.name}/moves`);
+    if (a.status !== 200) return this.#why(a);
+    const ops = (JSON.parse(a.text) as { rev: number; who: string; at: number; cmd: string; moves: SheetMove[] }[]).sort((x, y) => y.rev - x.rev);
+    // Newest first: the cell's address since each move, and the moves themselves.
+    const spans: { key: string; after: number; upTo: number }[] = [], out: Changed[] = [];
+    let here: Addr | null = cell, upTo = Infinity;
+    for (const o of ops) {
+      const mine = o.moves.filter((m) => m.sheet === sheet);
+      if (!mine.length) continue;
+      let was: Addr | null = here!;
+      for (const m of [...mine].reverse()) if (was) was = whereTo(undone(m.move))(was);
+      if (was && keyOf(was) === keyOf(here!)) continue;
+      spans.push({ key: `${sheet}\t${keyOf(here!)}`, after: o.rev, upTo });
+      out.push({ rev: o.rev, who: o.who, at: o.at, cmd: o.cmd, was: "", now: "", moved: was ? keyOf(was) : "" });
+      upTo = o.rev - 1;
+      here = was;
+      if (!here) break;
+    }
+    if (here) spans.push({ key: `${sheet}\t${keyOf(here)}`, after: 0, upTo });
+    for (const k of new Set(spans.map((x) => x.key))) {
+      const got = await this.#changesTo(k);
+      if (typeof got === "string") return got;
+      out.push(...got.filter((c) => spans.some((x) => x.key === k && c.rev > x.after && c.rev <= x.upTo)));
+    }
+    return out.sort((x, y) => x.rev - y.rev);
+  }
+
+  // Every kept change to `key` as it is spelt, oldest first; or why not.
+  async #changesTo(key: string): Promise<Changed[] | string> {
     const a = await this.#send("GET", `/api/books/${this.name}/history?key=${encodeURIComponent(key)}`);
     return a.status === 200 ? JSON.parse(a.text) : this.#why(a);
   }
@@ -287,22 +338,24 @@ export class TeamBook implements TeamHook {
   async #takeBack(): Promise<Outcome> {
     const last = this.#mine.pop();
     if (!last) return { ok: false, message: "nothing of yours to undo in this team workbook", changed: [] };
-    return this.#local_(last.op.changes, `Undo ${last.op.cmd}`, true);
+    return this.#local_(last.op.changes, `Undo ${last.op.cmd}`, true, false, last.op.moves);
   }
 
   async #doAgain(): Promise<Outcome> {
     const op = this.#undone.pop();
     if (!op) return { ok: false, message: "nothing to redo", changed: [] };
-    return this.#local_(inverse(op.changes), op.cmd.replace(/^Undo /, ""), false, true);
+    return this.#local_(inverse(op.changes), op.cmd.replace(/^Undo /, ""), false, true, op.moves);
   }
 
-  // A take-back (or redo) applied here and sent as an op.
-  async #local_(changes: readonly Change[], cmd: string, undo: boolean, redo = false): Promise<Outcome> {
+  // A take-back (or redo) applied here and sent as an op; the moves it makes
+  // are those of the op it takes back (or of the undo it does again), undone.
+  async #local_(changes: readonly Change[], cmd: string, undo: boolean, redo: boolean, moved?: readonly SheetMove[]): Promise<Outcome> {
+    const moves = (moved ?? []).map((m) => ({ sheet: m.sheet, move: undone(m.move) })).reverse();
     const back = undo ? inverse(changes) : [...changes];
     const shown = new Map(this.#local);
     applyChanges(shown, back);
     await this.#show(shown);
-    const op: Op = { id: this.#id(), cmd, structure: [], changes: back, ...(undo ? { undo: true as const } : {}), ...(redo ? { redo: true as const } : {}) };
+    const op: Op = { id: this.#id(), cmd, structure: [], changes: back, ...(moves.length ? { moves } : {}), ...(undo ? { undo: true as const } : {}), ...(redo ? { redo: true as const } : {}) };
     this.#pending.push(op);
     this.#pump();
     return { ok: true, message: `${cmd}: sent`, changed: back.map((c) => describeKey(c.key)) };
@@ -381,7 +434,7 @@ export class TeamBook implements TeamHook {
   }
 
   #wire(op: Op, base: number): object {
-    return { id: op.id, base, cmd: op.cmd, structure: op.structure, changes: op.changes.map((c) => [c.key, c.was, c.now]) };
+    return { id: op.id, base, cmd: op.cmd, structure: op.structure, ...(op.moves ? { moves: op.moves } : {}), changes: op.changes.map((c) => [c.key, c.was, c.now]) };
   }
 
   #id(): string { return `${this.#me}-${Date.now().toString(36)}-${(++opSeq).toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`; }

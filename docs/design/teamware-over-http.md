@@ -103,6 +103,12 @@ entry per line, keys sorted, built for diffing and kept in git by
   `rows.delete`, `columns.insert`, `columns.delete`, `columns.move`,
   `data.sort*`, `table.sort`, `data.subtotal`, `data.removeDuplicates`,
   `edit.paste` of a cut).
+- `moves` (since 2026-12-09, only when there are any) lists the structural
+  edits the command made, in order, each on its sheet, as data
+  (`app/sheet/moves.ts`: rows or columns inserted, deleted or swapped, a
+  block moved by a cut and paste, a rectangle's rows put in a sort's
+  order), told by the commands as they move cells (`Workbook.onMove`). The
+  server keeps them as sent; a cell's history follows them (section 8).
 - `id` is made by the client, so a retried post (an answer lost on the way
   back) is recognised and answered with the revision it already has,
   never appended twice.
@@ -274,6 +280,7 @@ API (JSON; every `/api` request but `GET /api/info` needs the bearer token):
 | `POST /api/books/<b>/ops` (an op) | `{rev}`, or `409 {conflict: {key, who, at, rev, cmd}}` |
 | `GET /api/books/<b>/text?rev=R` | the workbook's text at revision R |
 | `GET /api/books/<b>/history?key=K` | every op that changed key K: `[{rev, who, at, cmd, was, now}]` |
+| `GET /api/books/<b>/moves` | every op that moved cells: `[{rev, who, at, cmd, moves}]` |
 | `POST /api/books/<b>/checkpoints/<label>` | `{rev}` |
 
 ## 7. Decisions for Paul
@@ -361,8 +368,9 @@ Differences from the design:
 - **The server opened a workbook by re-reading its whole log** until
   2026-12-09; it opens from the latest snapshot and the log's tail now
   (below).
-- **History is by address.** A row insert or a sort moves cells, and the
-  history of B2 lists what was put at B2, whichever cell that was then.
+- **History was by address** until 2026-12-09: a row insert or a sort moved
+  cells, and the history of B2 listed what was put at B2, whichever cell that
+  was then. It follows the cell now (below).
 - **The team line is two lines**: the workbook and its revision (and who is
   here) on one, a refusal on its own line until the person's next edit.
 - **Another person's edit re-reads the workbook from its text** (about as long
@@ -418,6 +426,27 @@ Later slices:
   writer and an early change of a sheet's shape) is opened both ways and
   must give the same workbook, history and answers; without the folding on
   demand, the retry is refused and the refusal names nobody.
+- **History follows a cell through inserts, deletes, moves and sorts**
+  (2026-12-09). Each op keeps the structural edits its command made
+  (`moves`, section 2: `reshaped` and `rearranging` in commands.ts tell
+  `Workbook.onMove`, so a macro's or a subtotal's inserts are there too); a
+  team undo keeps its op's moves undone, in reverse, and a redo the undo's
+  undone again. "Who changed this cell" asks the server for the ops that
+  moved cells (`GET .../moves`), walks back from the newest, working out
+  with shift.ts's edits (and sortfind.ts's order for a sort) where the cell
+  was before each one that moved it, then lists each address's changes in
+  the revisions it was there, and each move as an entry of its own ("moved
+  here from B2 (rows.insert at=1 count=1)"; "begins here" for a cell an
+  insert made). team.test.js (edit B5 twice, insert a row above, B6's
+  history is B5's edits, the insert, then B6's own; a sorted cell back to
+  where it was typed; an insert undone) fails without it, by address it gives
+  only the insert and the later edit; spec_team asks B3 and B2 after its row
+  insert in two sae (cachyos). Ops without moves (logs from before, a
+  data.removeDuplicates, which is not one of these edits) are followed by
+  address, as before. A team undo of a structural op is sent with no
+  `structure` (as before this change): its moves are kept, but it is not
+  refused against a concurrent edit to its sheet the way the op it takes
+  back would be (P3/P4).
 
 Found on the way:
 

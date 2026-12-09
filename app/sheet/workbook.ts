@@ -54,6 +54,7 @@ import { rangeName } from "./rules.ts";
 import { sheetPrefix } from "./address.ts";
 import type { CfRule, Mark } from "./rules.ts";
 import { check } from "./validation.ts";
+import type { Move } from "./moves.ts";
 
 export type LanguageName = "Excel" | "RexxJS";
 
@@ -431,6 +432,9 @@ export class Workbook {
   // workbook, and what they gave when last worked out (runChecks).
   checks: Check[] = [];
   checkResults: CheckResult[] = [];
+  // Told of each structural edit as it moves a sheet's cells (moves.ts): a
+  // team workbook keeps them with its op, so a cell's history follows it.
+  onMove: ((sheet: string, move: Move) => void) | null = null;
   // Edit mode (B.7): on, the workbook is changed as always; off, it is a read
   // view and every command that changes it is refused. A session's state, not
   // the file's: it is not saved, and opening a file leaves it as it is.

@@ -33,7 +33,8 @@ To do, in rough order:
   plain cell edit is still read back.
 - A row insert or sort that composes with a concurrent edit further down (shift it, as `shift.ts` does), instead of
   refusing it.
-- History that follows a cell through inserts and sorts (by address now).
+- ~~History that follows a cell through inserts and sorts (by address now).~~ Done 2026-12-09: ops keep their `moves`;
+  "Who changed this cell" follows them back (design doc section 8).
 - Full sync on macOS (`F_FULLFSYNC`) once Aether's `std.fs` offers it.
 - The team line on a narrow window: it is one text, cut off at 800 px.
 

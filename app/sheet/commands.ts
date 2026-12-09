@@ -54,11 +54,12 @@ import type { ChartKind } from "./charts.ts";
 import type { ChartSpec, Clip } from "./workbook.ts";
 import type { Language, TableDef } from "./language.ts";
 import type { Note } from "./notes.ts";
-import { blockMoved, deleted, inserted, movedBy, restructured, swapped } from "./shift.ts";
+import { movedBy, restructured } from "./shift.ts";
+import { editOf } from "./moves.ts";
+import type { Move } from "./moves.ts";
 import { TOTALS, dataRows, totalsInput, unstructured } from "./structured.ts";
 import { TABLE_STYLE_NAMES, styleNamed } from "./styles.ts";
 import { BAND, bandedKeys, slicedRows, slicerValues } from "./workbook.ts";
-import type { Edit, Scope } from "./shift.ts";
 import { CONSOLIDATE_FUNCTIONS, consolidate } from "./consolidate.ts";
 import { solveLp } from "./solver.ts";
 import { evolutionary, grg } from "./nlp.ts";
@@ -595,7 +596,7 @@ function restructure(how: "insert" | "delete", axis: "row" | "col") {
     const at = axis === "row" ? Number(p.at) - 1 : columnOf(p.at);
     if (!Number.isInteger(at) || at < 0 || at >= (axis === "row" ? ROWS : COLS)) refuse(`${p.at} is not a ${axis === "row" ? "row" : "column"} on the sheet`);
     const n = countOf(p.count);
-    const entries = await reshaped(wb, axis, (moves) => (how === "insert" ? inserted(axis, at, n, moves) : deleted(axis, at, n, moves)));
+    const entries = await reshaped(wb, axis, how === "insert" ? { insert: at, n, axis } : { delete: at, n, axis });
     // The Tauri app's auto IDs: each row inserted is given the next one.
     const page = wb.page(wb.active)!;
     if (how === "insert" && axis === "row" && page.autoId) {
@@ -615,11 +616,12 @@ function restructure(how: "insert" | "delete", axis: "row" | "col") {
 // filter moved with its cells, and for rows or columns its hidden lines,
 // heights or widths and auto IDs too. Gives its cells' entries, for
 // setting().
-async function reshaped(wb: Workbook, axis: "row" | "col" | null, editOf: (moves: Scope) => Edit): Promise<[string, string][]> {
+async function reshaped(wb: Workbook, axis: "row" | "col" | null, move: Move): Promise<[string, string][]> {
   const here = wb.active.toUpperCase();
-  const edit = editOf((sheet) => sheet === null || sheet === here);
+  const edit = editOf(move, (sheet) => sheet === null || sheet === here);
   const entries = restructured(wb.sheet.keys().map((k) => [k, wb.sheet.input(k)]), edit, wb.sheet.language);
-  const there = editOf((sheet) => sheet === here);
+  wb.onMove?.(wb.active, move);
+  const there = editOf(move, (sheet) => sheet === here);
   for (const page of wb.pages()) {
     if (page.sheet === wb.sheet) continue;
     const rewritten = page.sheet.keys().map((k): [string, string] => [k, page.sheet.language.rewrite(page.sheet.input(k), there)])
@@ -780,7 +782,7 @@ async function moving(wb: Workbook, cut: NonNullable<Clip["cut"]>, to: Addr): Pr
   // one of those moving there is refused.
   const page = cut.page, moving = page.merges.filter((m) => inRect(m[0], cut.range) && inRect(m[1], cut.range));
   if (keyOf(cut.range[0]) !== keyOf(cut.range[1])) mergesFit(page, [shiftRect(cut.range as [Addr, Addr], by)], moving.map((m) => shiftRect(m, by)), (m) => moving.some((x) => sameRect(x, m)));
-  const entries = await reshaped(wb, null, (moves) => blockMoved(cut.range, by, moves));
+  const entries = await reshaped(wb, null, { block: [cut.range[0], cut.range[1]], by });
   page.merges = withMerges([], page.merges);
   return setting(wb, entries, `moved ${named(cut.range)} to ${keyOf(at)}`);
 }
@@ -968,6 +970,7 @@ async function detail(wb: Workbook, p: Params, hide: boolean): Promise<Outcome> 
 // for setting().
 function rearranging(wb: Workbook, r: [Addr, Addr], rows: readonly number[]): [string, string][] {
   const entries = rearranged(wb.sheet, r[0], r[1], rows, wb.sheet.language);
+  wb.onMove?.(wb.active, { order: [...rows], range: [r[0], r[1]] });
   wb.notes.remap(rearrangedMoves(r[0], r[1], rows),
     (e, from, to) => movedBy(wb.sheet.language, `=${e}`, { cols: 0, rows: to.row - from.row }).slice(1));
   return entries;
@@ -2014,7 +2017,7 @@ const SPECS: readonly Spec[] = [
       if (way !== "left" && way !== "right") refuse(`${p.way} is not left or right`);
       const to = way === "left" ? at - 1 : at + 1;
       if (to < 0 || to >= COLS) refuse(`${colName(at)} is the ${way === "left" ? "first" : "last"} column: it cannot move ${way}`);
-      const entries = await reshaped(wb, "col", (moves) => swapped("col", at, to, moves));
+      const entries = await reshaped(wb, "col", { swap: [at, to], axis: "col" });
       return setting(wb, entries, `moved column ${colName(at)} ${way}`);
     },
   },
@@ -2144,7 +2147,7 @@ const SPECS: readonly Spec[] = [
       const groupsOf = runs(top + 1, bottom, (row) => show(wb.sheet.value(keyOf({ col: by, row }))));
       if (bottom + groupsOf.length + 1 >= ROWS) refuse(`${named(r)}'s subtotals do not fit on the sheet`);
       // From the last run up, so the rows above stay where they are.
-      for (const [, last] of [...groupsOf].reverse()) await wb.sheet.setMany(await reshaped(wb, "row", (moves) => inserted("row", last + 1, 1, moves)));
+      for (const [, last] of [...groupsOf].reverse()) await wb.sheet.setMany(await reshaped(wb, "row", { insert: last + 1, n: 1, axis: "row" }));
       const entries: [string, string][] = [];
       const levels = new Map(page.rowLevels);
       let shift = 0;

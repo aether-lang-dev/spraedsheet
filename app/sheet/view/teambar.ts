@@ -5,7 +5,8 @@
 // has it open and where; the first time, it asks for this person's token,
 // which the page keeps in its origin's storage and sends itself.
 import type { SheetView } from "./view.ts";
-import { TeamBook, describeKey, pageTransport } from "../team.ts";
+import { TeamBook, describeCmd, describeKey, pageTransport } from "../team.ts";
+import type { Changed } from "../team.ts";
 import { field } from "../textform.ts";
 
 const TOKEN = "team-token";
@@ -43,7 +44,10 @@ export function teamBar(v: SheetView, book: string): void {
       const cell = v.here(), got = await team.history(`${field(v.wb.active)}\t${cell}`);
       if (typeof got === "string") { changes.set([`History of ${cell}: ${got}`]); return; }
       const shown = (line: string) => (line === "" ? "(empty)" : line.split("\t")[1] ?? "");
-      changes.set(got.length ? [`${cell}, oldest first:`, ...got.map((h) => `revision ${h.rev}, ${h.who}, ${new Date(h.at).toTimeString().slice(0, 5)}: ${shown(h.now)}${h.was === "" ? "" : ` (was ${shown(h.was)})`}`)]
+      // A change, or a move that brought the cell here (an insert, a sort ...): where it was before.
+      const what = (h: Changed) => (h.moved === undefined ? `${shown(h.now)}${h.was === "" ? "" : ` (was ${shown(h.was)})`}`
+        : h.moved === "" ? `begins here (${describeCmd(h.cmd)})` : `moved here from ${h.moved} (${describeCmd(h.cmd)})`);
+      changes.set(got.length ? [`${cell}, oldest first:`, ...got.map((h) => `revision ${h.rev}, ${h.who}, ${new Date(h.at).toTimeString().slice(0, 5)}: ${what(h)}`)]
         : [`${cell} has not been changed since the workbook was made`]);
       print(`sheet: history of ${cell}: ${got.length} change${got.length === 1 ? "" : "s"}`);
     });

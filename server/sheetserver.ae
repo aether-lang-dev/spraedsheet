@@ -671,6 +671,13 @@ lib_append_op_(b: *Book, who: string, op: ptr, now: long) -> string {
         }
     }
     _7 = json.set(rec, "structure", sa)
+    // The structural edits it made (rows inserted, a sort ...), kept as sent: a cell's history follows them.
+    mv = jfield_(op, "moves")
+    if mv != null && json.json_type(mv) == json.JSON_ARRAY {
+        menc, _me = json.encode(mv)
+        mnode, mperr = json.parse(menc)
+        if mperr == "" && mnode != null { _m = json.set(rec, "moves", mnode) }
+    }
     ca = json.arr()
     i = 0
     while i < n {
@@ -872,6 +879,36 @@ lib_history_(lib: *Library, name: string, key: string) -> string {
     return answer_(200, strbuilder.finish(sb))
 }
 
+// Every op that moved cells about (its moves), oldest first: who, when, the
+// command, and the moves (team.ts follows a cell's history back through them).
+lib_moves_(lib: *Library, name: string) -> string {
+    b = book_of_(lib, name)
+    if b == null { return answer_(404, "{\"error\":\"no workbook ${name}\"}") }
+    sb = strbuilder.new(256)
+    strbuilder.append(sb, "[")
+    first = 1
+    i = 0
+    while i < b.rev {
+        line = strarr.get(b.ops, i)
+        if string.contains(line, "\"moves\":") == 1 {
+            op, perr = json.parse(line)
+            if perr == "" && op != null {
+                mv = jfield_(op, "moves")
+                if mv != null {
+                    menc, _e = json.encode(mv)
+                    if first == 0 { strbuilder.append(sb, ",") }
+                    first = 0
+                    strbuilder.append(sb, "{\"rev\":${i + 1},\"who\":${jquote_(jstr_(jfield_(op, "who")))},\"at\":${json.json_get_long(jfield_(op, "at"))},\"cmd\":${jquote_(jstr_(jfield_(op, "cmd")))},\"moves\":${menc}}")
+                }
+                json.json_free(op)
+            }
+        }
+        i = i + 1
+    }
+    strbuilder.append(sb, "]")
+    return answer_(200, strbuilder.finish(sb))
+}
+
 lib_checkpoint_(lib: *Library, name: string, label: string) -> string {
     b = book_of_(lib, name)
     if b == null { return answer_(404, "{\"error\":\"no workbook ${name}\"}") }
@@ -904,6 +941,7 @@ message Get { book: string }
 message Since { book: string, who: string, since: int, cell: string, now: long }
 message TextAt { book: string, rev: int }
 message History { book: string, key: string }
+message Moves { book: string }
 message Checkpoint { book: string, label: string }
 message Close {}
 
@@ -921,6 +959,7 @@ actor LibraryActor {
         Since(book, who, since, cell, now) -> { reply lib_since_(lib as *Library, book, who, since, cell, now) }
         TextAt(book, rev) -> { reply lib_text_at_(lib as *Library, book, rev) }
         History(book, key) -> { reply lib_history_(lib as *Library, book, key) }
+        Moves(book) -> { reply lib_moves_(lib as *Library, book) }
         Checkpoint(book, label) -> { reply lib_checkpoint_(lib as *Library, book, label) }
         Close() -> {
             lib_close_(lib as *Library)
@@ -1135,6 +1174,14 @@ api_history_(req: ptr, res: ptr, ud: ptr) {
     respond_(res, ask_(site, a, err))
 }
 
+api_moves_(req: ptr, res: ptr, ud: ptr) {
+    site = ud as *Site
+    if signed_in_(site, req, res) == "" { return }
+    lib = site.lib
+    a, err = lib ? Moves { book: param_(req, "book") }
+    respond_(res, ask_(site, a, err))
+}
+
 api_checkpoint_(req: ptr, res: ptr, ud: ptr) {
     site = ud as *Site
     if signed_in_(site, req, res) == "" { return }
@@ -1221,6 +1268,7 @@ serve_(data: string, app: string, port: int) -> int {
     http.server_post(server, "/api/books/:book/ops", api_ops_post_, site)
     http.server_get(server, "/api/books/:book/text", api_text_, site)
     http.server_get(server, "/api/books/:book/history", api_history_, site)
+    http.server_get(server, "/api/books/:book/moves", api_moves_, site)
     http.server_post(server, "/api/books/:book/checkpoints/:label", api_checkpoint_, site)
     println("sheet-server: ${data} on http://127.0.0.1:${port}/sheet?book=<name>")
     err = http.server_start(server)
