@@ -227,6 +227,35 @@ test("a torn last line (a write cut short) is cut off at open, said, and the log
   } finally { await stop(s); }
 });
 
+test("stopped by SIGTERM or SIGINT: every workbook snapshotted at its head before the server ends, and opened from there", async () => {
+  const p = people("shutdown");
+  let s = await start(p.data);
+  await create(s, p.ann, "b");
+  const lines = keyedLines(START);
+  let rev = 1;
+  const edit = async (cell, v) => {
+    const ch = [cellChange(lines, "Sheet1", cell, v)];
+    const r = await call(s, p.ann, "POST", "/api/books/b/ops", op(rev, `cell.set cell=${cell} input=${v}`, ch));
+    assert.equal(r.status, 200, r.text);
+    applyChanges(lines, ch);
+    rev = r.json.rev;
+  };
+  const snap = (r) => join(p.data, "books", "b", "snapshots", `r${String(r).padStart(8, "0")}.sheet.txt`);
+  try {
+    for (const v of ["6", "7", "8"]) await edit("B1", v);
+    for (const signal of ["SIGTERM", "SIGINT"]) {
+      const code = new Promise((r) => s.proc.once("exit", (c, sig) => r([c, sig])));
+      s.proc.kill(signal);
+      assert.deepEqual(await code, [0, null], `${signal}: the server ends by itself`);
+      assert.match(s.out, new RegExp(`b: snapshot at revision ${rev}`), `${signal}: said`);
+      assert.equal(readFileSync(snap(rev), "utf8"), textOfLines(lines, rev), `${signal}: the snapshot is the head`);
+      s = await start(p.data);
+      assert.match(s.out, new RegExp(`b: revision ${rev} \\(from the snapshot at ${rev} and the 0 ops after it\\)`));
+      await edit("B2", signal);
+    }
+  } finally { await stop(s); }
+});
+
 test("a long log opens from its latest snapshot and the ops after it: the same workbook, history, refusals and retries as every op replayed", async () => {
   const p = people("long");
   let s = await start(p.data);

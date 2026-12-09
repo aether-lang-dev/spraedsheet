@@ -36,12 +36,20 @@ import std.sort
 import std.strbuilder
 import std.cryptography
 import std.url
+import std.signal
+import std.io
 
 const SNAP_EVERY = 500
 const MAX_WAIT_S = 10
 const PRESENT_MS = 30000
 const TEXT_HEADER = "# spraedsheet text 1"
 const SHEETS = "\t@sheet"
+
+// A line on the console, written at once (stdout is a pipe under a
+// supervisor or a test, and this process mostly sleeps waiting for a signal).
+say_(line: string) {
+    _w = io.stdout_write("${line}\n")
+}
 
 // ---- A workbook ------------------------------------------------------------
 
@@ -301,7 +309,7 @@ book_open_(b: *Book) -> string {
     while at < total {
         nl = string.index_of_from(text, "\n", at)
         if nl < 0 {
-            println("sheet-server: ${b.name}: the log's last line has no end (a write cut short): cut off, ${total - at} bytes")
+            say_("sheet-server: ${b.name}: the log's last line has no end (a write cut short): cut off, ${total - at} bytes")
             break
         }
         line = string.string_substring(text, at, nl)
@@ -312,13 +320,13 @@ book_open_(b: *Book) -> string {
         } else {
             op, perr = json.parse(line)
             if perr != "" || op == null {
-                println("sheet-server: ${b.name}: line ${b.rev + 1} of the log is not an op (${perr}): it and what follows cut off")
+                say_("sheet-server: ${b.name}: line ${b.rev + 1} of the log is not an op (${perr}): it and what follows cut off")
                 break
             }
             rev = json.json_get_int(jfield_(op, "rev"))
             if rev != b.rev + 1 {
                 json.json_free(op)
-                println("sheet-server: ${b.name}: the log jumps from revision ${b.rev} to ${rev}: cut off there")
+                say_("sheet-server: ${b.name}: the log jumps from revision ${b.rev} to ${rev}: cut off there")
                 break
             }
             note_op_(b, rev, op, line)
@@ -366,11 +374,11 @@ snapshot_from_(b: *Book, whole: int) -> int {
     spath = "${b.dir}/snapshots/r${string.string_pad_start("${best}", 8, 48)}.sheet.txt"
     text, err = fs.read(spath)
     if err != "" {
-        println("sheet-server: ${b.name}: ${spath} cannot be read (${err}): every op read instead")
+        say_("sheet-server: ${b.name}: ${spath} cannot be read (${err}): every op read instead")
         return 0
     }
     if string.string_starts_with(text, "${TEXT_HEADER}\n# revision ${best}\n") == 0 {
-        println("sheet-server: ${b.name}: ${spath} is not the text at revision ${best}: every op read instead")
+        say_("sheet-server: ${b.name}: ${spath} is not the text at revision ${best}: every op read instead")
         return 0
     }
     keyed_lines_into_(b.lines, text)
@@ -516,10 +524,10 @@ lib_open_(dir: string) -> *Library {
                 t0 = os.now_unix_ms()
                 why = book_open_(b)
                 if why != "" {
-                    println("sheet-server: ${name}: ${why}")
+                    say_("sheet-server: ${name}: ${why}")
                 } else {
                     map.put(lib.books, name, b as ptr)
-                    println("sheet-server: ${name}: revision ${b.rev} (${b.opened}), ${os.now_unix_ms() - t0} ms")
+                    say_("sheet-server: ${name}: revision ${b.rev} (${b.opened}), ${os.now_unix_ms() - t0} ms")
                 }
             }
             i = i + 1
@@ -926,6 +934,7 @@ lib_close_(lib: *Library) {
     while i < n {
         b = book_of_(lib, map.keys_get(ks, i))
         snapshot_(b)
+        say_("sheet-server: ${b.name}: snapshot at revision ${b.rev}")
         i = i + 1
     }
     map.keys_free(ks)
@@ -998,7 +1007,7 @@ person_of_(site: *Site, req: ptr) -> string {
 
 add_person_(data: string, name: string) -> int {
     if valid_name_(name) == 0 {
-        println("a person's name is 1 to 64 letters, digits, '-' or '_'")
+        say_("a person's name is 1 to 64 letters, digits, '-' or '_'")
         return 2
     }
     _m = fs.mkdir_p(data)
@@ -1007,27 +1016,27 @@ add_person_(data: string, name: string) -> int {
     if fs.exists(path) == 1 {
         t, rerr = fs.read(path)
         if rerr != "" {
-            println("cannot read ${path}: ${rerr}")
+            say_("cannot read ${path}: ${rerr}")
             return 1
         }
         old = t
     }
     if string.contains("\n${old}", "\n${name}\t") == 1 {
-        println("${name} is already in ${path}; take their line out first to give them a new token")
+        say_("${name} is already in ${path}; take their line out first to give them a new token")
         return 1
     }
     token, terr = cryptography.random_hex(24)
     if terr != "" {
-        println("no random token: ${terr}")
+        say_("no random token: ${terr}")
         return 1
     }
     hash, _ = cryptography.sha256_hex(string.bytes(token))
     err = write_whole_(path, "${old}${name}\t${hash}\n")
     if err != "" {
-        println("cannot write ${path}: ${err}")
+        say_("cannot write ${path}: ${err}")
         return 1
     }
-    println(token)
+    say_(token)
     return 0
 }
 
@@ -1239,13 +1248,13 @@ route_dir_(server: ptr, site: *Site, sub: string, depth: int) {
 
 serve_(data: string, app: string, port: int) -> int {
     if fs.exists("${app}/sheet.ts") == 0 {
-        println("sheet-server: no ${app}/sheet.ts: give the spreadsheet's app folder")
+        say_("sheet-server: no ${app}/sheet.ts: give the spreadsheet's app folder")
         return 2
     }
     lib = spawn(LibraryActor())
     _o, oerr = lib ? Open { dir: data }
     if oerr != "" {
-        println("sheet-server: the library did not open: ${oerr}")
+        say_("sheet-server: the library did not open: ${oerr}")
         return 1
     }
     site = heap.new(Site)
@@ -1254,7 +1263,7 @@ serve_(data: string, app: string, port: int) -> int {
     site.app = string.concat(app, "")
     server = http.server_create(port)
     if server == 0 {
-        println("sheet-server: could not bind ${port}")
+        say_("sheet-server: could not bind ${port}")
         return 1
     }
     http.server_get(server, "/", redirect_sheet_, site)
@@ -1270,12 +1279,35 @@ serve_(data: string, app: string, port: int) -> int {
     http.server_get(server, "/api/books/:book/history", api_history_, site)
     http.server_get(server, "/api/books/:book/moves", api_moves_, site)
     http.server_post(server, "/api/books/:book/checkpoints/:label", api_checkpoint_, site)
-    println("sheet-server: ${data} on http://127.0.0.1:${port}/sheet?book=<name>")
-    err = http.server_start(server)
-    if err != "" {
-        println("sheet-server: cannot serve: ${err}")
+    say_("sheet-server: ${data} on http://127.0.0.1:${port}/sheet?book=<name>")
+    // Served from a thread of its own; this one waits for SIGTERM or SIGINT,
+    // then stops taking requests and snapshots every workbook (Close) before
+    // it ends, so the next start opens from the head with no ops to fold.
+    watch, werr = os.signal_watch([signal.SIGTERM(), signal.SIGINT()])
+    if werr != "" {
+        say_("sheet-server: cannot watch for SIGTERM: ${werr}")
         return 1
     }
+    err = http.server_start_background(server)
+    if err != "" {
+        say_("sheet-server: cannot serve: ${err}")
+        return 1
+    }
+    say_("sheet-server: listening on ${port}")
+    sig = 0
+    while sig == 0 {
+        sleep(50)
+        sig = os.signal_received(watch)
+    }
+    say_("sheet-server: signal ${sig}: stopping")
+    _g = http.http_server_shutdown_graceful_raw(server, 1000000000)
+    _c, cerr = lib ? Close {}
+    if cerr != "" {
+        say_("sheet-server: the workbooks could not be snapshotted: ${cerr}")
+        return 1
+    }
+    say_("sheet-server: every workbook snapshotted; stopped")
+    os.signal_unwatch(watch)
     return 0
 }
 
@@ -1292,7 +1324,7 @@ main() {
         }
         exit(serve_(os.args_get(2), os.args_get(3), port))
     }
-    println("usage: sheet-server serve <data> <app-dir> [port]")
-    println("       sheet-server add-person <data> <name>")
+    say_("usage: sheet-server serve <data> <app-dir> [port]")
+    say_("       sheet-server add-person <data> <name>")
     exit(2)
 }

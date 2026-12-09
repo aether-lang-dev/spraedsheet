@@ -480,6 +480,16 @@ Later slices:
   line and who is here inside the window, every word still there; a
   screenshot of it (`3-conflict-narrow-*.png`). Checked on GTK (cachyos)
   only, not on AppKit or Win32.
+- **A snapshot at shutdown** (2026-12-09): section 4 said every workbook is
+  snapshotted at shutdown, but nothing sent the actor its `Close` and
+  SIGTERM ended the process where it stood. The server now serves from a
+  thread of its own and waits for SIGTERM or SIGINT (`os.signal_watch`),
+  then stops taking requests (a graceful stop of at most a second), has
+  the actor snapshot every workbook at its head, and exits 0; the next
+  start opens from that snapshot with no ops to fold. Its console lines are
+  written unbuffered (`io.stdout_write`), as the process now spends its
+  life asleep with stdout a pipe. server.test.js stops it once by each
+  signal: on the old code the process died by the signal with no snapshot.
 
 Found on the way:
 

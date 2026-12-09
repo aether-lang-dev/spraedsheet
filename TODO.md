@@ -35,6 +35,7 @@ To do, in rough order:
   refusing it.
 - ~~History that follows a cell through inserts and sorts (by address now).~~ Done 2026-12-09: ops keep their `moves`;
   "Who changed this cell" follows them back (design doc section 8).
+- ~~A snapshot at shutdown (section 4 said so; nothing sent `Close`).~~ Done 2026-12-09: on SIGTERM or SIGINT.
 - Full sync on macOS (`F_FULLFSYNC`) once Aether's `std.fs` offers it.
 - ~~The team line on a narrow window: it is one text, cut off at 800 px.~~ Done 2026-12-09: each line wraps at the
   window's width (spec_team checks 520 px on cachyos).
