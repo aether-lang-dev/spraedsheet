@@ -24,15 +24,26 @@ export function teamBar(v: SheetView, book: string): void {
   const here = state("");
   const notice = state("");
   let field_ = 0;
-  ui.hstack(6, () => {
-    ui.text("Team:");
-    bind(ui.text(""), line);
-    ui.spacer();
-    bind(ui.text(""), here);
-  });
+  // The team line, wrapped at the window's width (fit, below): the workbook
+  // and its revision; who else is here on a line of its own under it (when
+  // anyone is). A wrapped text measures its height in a column, not in a row,
+  // so each is a line of the page's column.
+  const lineText = bind(ui.text_wrapped("", 300), computed(line, () => `Team: ${line.value}`));
+  const hereText = bind(ui.text_wrapped("", 300), here);
+  ui.set_visible(hereText, false);
   // A refusal, in words, on a line of its own until this person's next edit.
-  const told = bind(ui.text(""), notice);
+  const told = bind(ui.text_wrapped("", 300), notice);
   ui.set_visible(told, false);
+  // Each history line too, at the width the window last had.
+  let wide = 300;
+  const fit = (w: number): void => {
+    // The page's margins and a scroll bar's room.
+    const room = Math.max(200, w - 32);
+    for (const t of [lineText, hereText, told]) ui.set_width(t, room);
+    wide = room;
+  };
+  // The page's one resize handler (ui.on_resize): only a team page has this bar.
+  ui.on_resize((w) => fit(w));
   // History: who changed the selected cell, and any revision as a workbook of
   // its own beside this one, in the read view.
   const changes = state<string[]>([]);
@@ -67,7 +78,7 @@ export function teamBar(v: SheetView, book: string): void {
     });
   });
   ui.set_visible(past, false);
-  each(changes, (l: string) => l, (l: string) => ui.text(l));
+  each(changes, (l: string) => l, (l: string) => ui.text_wrapped(l, wide));
   const row = ui.hstack(6, () => {
     field_ = ui.textfield("your team token (from whoever runs the server)", () => {});
     ui.a11y_label(field_, "your team token");
@@ -94,6 +105,7 @@ export function teamBar(v: SheetView, book: string): void {
       line.set(`${team.status}${team.waiting ? ` (${team.waiting} of your edits on the way)` : ""}`);
       if (notice.value !== team.notice) { notice.set(team.notice); ui.set_visible(told, team.notice !== ""); }
       here.set(team.people.length ? `Here: ${team.people.map((p) => `${p.name}${p.cell ? ` on ${describeKey(p.cell)}` : ""}`).join(", ")}` : "");
+      ui.set_visible(hereText, here.value !== "");
     };
     let shown = false;
     // The workbook read again: the grid and the panels show it.

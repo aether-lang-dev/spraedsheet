@@ -373,6 +373,8 @@ Differences from the design:
   was then. It follows the cell now (below).
 - **The team line is two lines**: the workbook and its revision (and who is
   here) on one, a refusal on its own line until the person's next edit.
+  Since 2026-12-09 who is here has a line of its own too, and each line
+  wraps at the window's width (below).
 - **Another person's edit re-reads the workbook from its text** (about as long
   as writing it), unless it is plain cell edits (below, 2026-12-09).
 - **A command's commands**: a script or macro is one op (the outermost
@@ -447,6 +449,20 @@ Later slices:
   `structure` (as before this change): its moves are kept, but it is not
   refused against a concurrent edit to its sheet the way the op it takes
   back would be (P3/P4).
+- **The team line on a narrow window** (2026-12-09): it was one text a
+  line, cut off at the window's edge (at 800 px a refusal lost its last
+  words; at 520 the driver gave it 496 by 18, one line). Now the workbook's
+  line, who is here (shown only when someone is) and a refusal are each a
+  wrapped text, set to the window's width less the page's margins from the
+  page's resize handler (`ui.on_resize`), as are the history's lines. Who
+  is here no longer sits at the right of the first line: a wrapped text
+  works out its height in a column, not in a row (in an hstack, or
+  `ui.wrap`'s flow, GTK measured it at one character a line and the page
+  grew hundreds of pixels of gap). spec_team narrows the refused person's
+  window to 520 px: the refusal 488 by 54 (three lines) at x 12, the team
+  line and who is here inside the window, every word still there; a
+  screenshot of it (`3-conflict-narrow-*.png`). Checked on GTK (cachyos)
+  only, not on AppKit or Win32.
 
 Found on the way:
 

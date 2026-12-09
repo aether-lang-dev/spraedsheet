@@ -10,6 +10,7 @@ import std.string
 import std.os
 import std.os (os_getenv)
 import std.fs
+import std.json
 import saedriver as b
 import griddriver as g
 import uidriver
@@ -62,6 +63,30 @@ wait_no_part(part: string, secs: int) -> int {
         i = i + 1
     }
     return 0
+}
+
+// The first shown text widget whose text starts with `prefix`, as the
+// driver lists it: [id, x, w, h], or all 0 when there is none.
+text_starting_(prefix: string) -> (int, int, int, int) {
+    v, _e = json.parse(uidriver.get_body("/widgets"))
+    if v == null { return 0, 0, 0, 0 }
+    n = json.json_array_size(v)
+    i = 0
+    while i < n {
+        w = json.json_array_get_raw(v, i)
+        t = uidriver.field_str(w, "text")
+        if string.string_starts_with(t, prefix) == 1 && uidriver.widget_bool_by_id(uidriver.field_int(w, "id"), "visible") == 1 {
+            out_id = uidriver.field_int(w, "id")
+            out_x = uidriver.field_int(w, "x")
+            out_w = uidriver.field_int(w, "w")
+            out_h = uidriver.field_int(w, "h")
+            json.json_free(v)
+            return out_id, out_x, out_w, out_h
+        }
+        i = i + 1
+    }
+    json.json_free(v)
+    return 0, 0, 0, 0
 }
 
 shot(w: *Who, step: string) {
@@ -181,6 +206,29 @@ main() {
             spec.assert_true(wait_part("the sheet shows theirs now. Make your change again to replace it.", 5), "and what to do")
             spec.assert_true(g.wait_cell("B", 2, race.wv), "the refused one's grid shows the kept B2")
             shot(loser, "3-conflict")
+            // A narrow window: the refusal and the team line wrap inside it, none cut off at its edge.
+            uidriver.post_ok("/window/resize?w=520&h=700", "a window 520 wide")
+            fitted = 0
+            k = 0
+            nid = 0
+            nx = 0
+            nw = 0
+            nh = 0
+            while k < 100 && fitted == 0 {
+                nid, nx, nw, nh = text_starting_("Not kept: ")
+                if nid > 0 && nx + nw <= 520 && nh >= 36 { fitted = 1 }
+                sleep(50)
+                k = k + 1
+            }
+            println("spec_team: at 520 wide the refusal is at x ${nx}, ${nw} by ${nh}")
+            spec.assert_eq(fitted, 1, "the refusal wraps inside the window (x ${nx}, ${nw} by ${nh})")
+            lid, lx, lw, lh = text_starting_("Team: budget, revision ")
+            spec.assert_true(lid > 0 && lx + lw <= 520, "the team line inside it too (x ${lx}, ${lw} by ${lh})")
+            hid, hx, hw, hh = text_starting_("Here: ")
+            spec.assert_true(hid > 0 && hx + hw <= 520, "and who is here (x ${hx}, ${hw} by ${hh})")
+            spec.assert_true(wait_part("Make your change again to replace it.", 5), "all of the refusal's words still there")
+            shot(loser, "3-conflict-narrow")
+            uidriver.post_ok("/window/resize?w=800&h=600", "back to 800 by 600")
             as_(winner)
             spec.assert_true(g.wait_cell("B", 2, race.wv), "the kept one's too")
             spec.assert_false(string.contains(b.page_texts(), "Not kept"), "the kept one is told nothing")
