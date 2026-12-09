@@ -27,7 +27,9 @@ To do, in rough order:
   structural conflicts, exports by a headless sae, tokens in a file.
 - Exports on the server: `.xlsx` and a values CSV per sheet, by a headless sae the server drives over its control channel.
 - Opening from the latest snapshot plus the log's tail (the server reads the whole log at open now).
-- Another person's plain cell edits applied to the cells, not by re-reading the workbook (46 ms at 2,000 cells now).
+- ~~Another person's plain cell edits applied to the cells, not by re-reading the workbook (46 ms at 2,000 cells now).~~
+  Done 2026-12-09: 12/50/130 ms at 500/2,000/5,000 cells before, 0/2/6 after (design doc section 8); anything but a
+  plain cell edit is still read back.
 - A row insert or sort that composes with a concurrent edit further down (shift it, as `shift.ts` does), instead of
   refusing it.
 - History that follows a cell through inserts and sorts (by address now).

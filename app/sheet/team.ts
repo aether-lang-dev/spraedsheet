@@ -12,7 +12,7 @@
 import { applyChanges, changesBetween, inverse, keyedLines, sheetOfKey, textOfLines } from "./teamtext.ts";
 import type { Change } from "./teamtext.ts";
 import { writeSheetFile } from "./file.ts";
-import { field, textOfFile } from "./textform.ts";
+import { field, textOfFile, unfield } from "./textform.ts";
 import type { Commands, Outcome, Params } from "./commands.ts";
 import type { Workbook } from "./workbook.ts";
 import { parseLine } from "./recorder.ts";
@@ -258,6 +258,8 @@ export class TeamBook implements TeamHook {
   async #heard(got: { rev: number; ops: { rev: number; id: string; who: string; cmd: string; changes: [string, string, string][] }[]; people?: Person[] }): Promise<void> {
     if (got.people) this.people = got.people.filter((p) => p.name !== this.#me);
     let others = 0;
+    // The keys others changed: what the workbook here may need to show anew.
+    const touched = new Set<string>();
     for (const o of got.ops) {
       if (o.rev <= this.rev) continue;
       applyChanges(this.#lines, o.changes.map(([key, was, now]) => ({ key, was, now })));
@@ -266,10 +268,17 @@ export class TeamBook implements TeamHook {
       if (mine === 0) this.#pending.shift();
       else {
         others++;
+        for (const [key] of o.changes) touched.add(key);
         this.log(`team: r${o.rev} ${o.who}: ${o.cmd}`);
       }
     }
-    if (others) await this.#show(this.#serverWithPending());
+    if (others) {
+      // Plain cell edits are set in their cells; anything else, the workbook read again from its text.
+      await this.#cmds.hold(async () => {
+        if (!(await this.#patched(touched))) await this.#reread(this.#serverWithPending());
+      });
+      this.onShown();
+    }
     this.#say(others ? `${this.name}, revision ${this.rev}: ${got.ops.filter((o) => o.rev <= this.rev).slice(-1)[0]?.who ?? ""} changed it` : `${this.name}, revision ${this.rev}`);
   }
 
@@ -314,15 +323,61 @@ export class TeamBook implements TeamHook {
   // text with no command running, on the sheet this person was on, its
   // selection kept.
   async #show(lines: Map<string, string>): Promise<void> {
-    await this.#cmds.hold(async () => {
-      const sheet = this.#wb.active, selection = this.#wb.selection;
-      this.#local = lines;
-      const o = await this.#cmds.runHeld("file.importText", { text: textOfLines(lines) });
-      if (!o.ok) this.log(`team: the workbook could not be read back: ${o.message}`);
-      if (this.#wb.sheetNames().includes(sheet)) await this.#cmds.runHeld("sheet.activate", { name: sheet });
-      this.#wb.selection = selection;
-    });
+    await this.#cmds.hold(() => this.#reread(lines));
     this.onShown();
+  }
+
+  // #show's work, inside hold().
+  async #reread(lines: Map<string, string>): Promise<void> {
+    const sheet = this.#wb.active, selection = this.#wb.selection;
+    this.#local = lines;
+    const o = await this.#cmds.runHeld("file.importText", { text: textOfLines(lines) });
+    if (!o.ok) this.log(`team: the workbook could not be read back: ${o.message}`);
+    if (this.#wb.sheetNames().includes(sheet)) await this.#cmds.runHeld("sheet.activate", { name: sheet });
+    this.#wb.selection = selection;
+  }
+
+  // The keys others changed, set in the workbook here when every one of them
+  // is a plain cell edit: a cell's line that is its input alone (or no line),
+  // as the workbook shows it and as it is to show it (the server's, with this
+  // person's edits on their way over it), on a sheet with no filter or
+  // slicer (whose rows a value hides), the workbook calculating
+  // automatically. True when done (#local follows); false, with nothing
+  // changed, when the workbook is to be read again from its text instead.
+  // Inside hold().
+  async #patched(keys: ReadonlySet<string>): Promise<boolean> {
+    const wb = this.#wb;
+    if (wb.calculation.manual) return false;
+    const bySheet = new Map<string, [string, string][]>(), lines: [string, string][] = [];
+    for (const key of keys) {
+      const want = this.#wanted(key), had = this.#local.get(key) ?? "";
+      if (want === had) continue;
+      const tab = key.indexOf("\t"), cell = key.slice(tab + 1);
+      if (!CELL.test(cell) || !plainLine(had, cell) || !plainLine(want, cell)) return false;
+      const name = unfield(key.slice(0, tab)), page = wb.page(name);
+      if (!page || page.filter || page.slicers.length) return false;
+      const entries = bySheet.get(name) ?? [];
+      entries.push([cell, want === "" ? "" : unfield(want.slice(cell.length + 1))]);
+      bySheet.set(name, entries);
+      lines.push([key, want]);
+    }
+    for (const [name, entries] of bySheet) await wb.page(name)!.sheet.setMany(entries);
+    if (bySheet.size) {
+      await wb.settle();
+      if (wb.checks.length) await wb.runChecks();
+    }
+    for (const [key, line] of lines) {
+      if (line === "") this.#local.delete(key);
+      else this.#local.set(key, line);
+    }
+    return true;
+  }
+
+  // The line `key` is to show: the server's, with this person's edits on their way over it.
+  #wanted(key: string): string {
+    let line = this.#lines.get(key) ?? "";
+    for (const p of this.#pending) for (const c of p.changes) if (c.key === key) line = c.now;
+    return line;
   }
 
   #wire(op: Op, base: number): object {
@@ -344,6 +399,11 @@ export class TeamBook implements TeamHook {
   // The last refusal, in words, until this person's next edit ("" when none).
   get notice(): string { return this.#notice; }
 }
+
+// A cell's name (a key's part after its sheet), and a line that is a cell's
+// input alone: no look, note or rule beside it (no third field), or no line.
+const CELL = /^[A-Z]{1,3}[0-9]{1,7}$/;
+const plainLine = (line: string, cell: string): boolean => line === "" || (line.startsWith(`${cell}\t`) && line.indexOf("\t", cell.length + 1) < 0);
 
 // A key as a person reads it: "Sheet1!B2", "Sheet1 names QTY", "the workbook's formulas".
 export function describeKey(key: string): string {

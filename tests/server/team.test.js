@@ -212,6 +212,42 @@ test("many edits from both, interleaved: they converge on the server's text", as
   } finally { ann.team.close(); bob.team.close(); await s.stop(); }
 });
 
+test("mixed edits from both (plain cell edits set in the cells, the rest read back from the text): both workbooks the same, and the server's", async () => {
+  const s = await server("mixed");
+  const ann = await person(s, "ann", "b", ["formulas.use language=Excel", "cell.set cell=A1 input=1", "sheet.add name=Costs", "cell.set cell=A1 input=5", "sheet.activate name=Sheet1",
+    'cell.set cell=C1 input="=SUM(A1:A20)+Costs!A1"']);
+  const bob = await person(s, "bob", "b");
+  // Who read what back: the read-backs each person's team made.
+  const reads = (p) => {
+    let n = 0;
+    const held = p.cmds.runHeld.bind(p.cmds);
+    p.cmds.runHeld = (id, params) => { if (id === "file.importText") n++; return held(id, params); };
+    return () => n;
+  };
+  const annReads = reads(ann), bobReads = reads(bob);
+  try {
+    const lines = [
+      [ann, "cell.set cell=A2 input=2"], [bob, "cell.set cell=A3 input=3"], [ann, 'cell.set cell=B2 input="=A2*10"'], [bob, "format.fill range=A2 color=yellow"],
+      [bob, "cell.set cell=A4 input=4"], [ann, "names.define name=FOUR range=A4"], [bob, "range.clear range=A3"], [ann, 'cell.set cell=D1 input="two words"'],
+      [bob, "sheet.activate name=Costs"], [bob, "cell.set cell=A1 input=50"], [bob, "sheet.activate name=Sheet1"], [ann, "cell.set cell=A5 input=5"], [bob, "cell.set cell=A6 input=6"],
+    ];
+    for (const [p, line] of lines) {
+      const o = await p.run(line);
+      assert.equal(o.ok, true, `${p.who}: ${line}: ${o.message}`);
+      await until(`both to hear ${line}`, () => settled(ann) && settled(bob) && ann.team.rev === bob.team.rev);
+    }
+    const text = await serverText(s, "b");
+    assert.equal(ann.text(), text);
+    assert.equal(bob.text(), text);
+    assert.equal(String(ann.wb.page("Sheet1").sheet.value("C1")), "68");
+    assert.equal(String(bob.wb.page("Sheet1").sheet.value("C1")), "68");
+    assert.equal(String(bob.wb.page("Sheet1").sheet.value("B2")), "20");
+    assert.equal(ann.wb.page("Sheet1").sheet.input("A3"), "");
+    // Ann heard Bob's fill and Bob heard Ann's name read back; every other edit was set in its cells.
+    assert.deepEqual([annReads(), bobReads()], [1, 1]);
+  } finally { ann.team.close(); bob.team.close(); await s.stop(); }
+});
+
 test("history: who changed a cell, oldest first; the workbook at an earlier revision, read back as a workbook", async () => {
   const s = await server("history");
   const ann = await person(s, "ann", "b", ["cell.set cell=B2 input=1"]);

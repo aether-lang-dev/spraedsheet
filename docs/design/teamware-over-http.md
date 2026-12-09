@@ -366,7 +366,7 @@ Differences from the design:
 - **The team line is two lines**: the workbook and its revision (and who is
   here) on one, a refusal on its own line until the person's next edit.
 - **Another person's edit re-reads the workbook from its text** (about as long
-  as writing it); the plain-cell fast path of section 3 is not built.
+  as writing it), unless it is plain cell edits (below, 2026-12-09).
 - **A command's commands**: a script or macro is one op (the outermost
   command's line, everything it changed).
 - **Exports** (P5), **TLS** (P2) and **a bigger heap** (P1) are not built.
@@ -377,6 +377,23 @@ it (spec_sheet, the app-mode specs, the MCP and CLI tests). With the
 long-poll answered promptly, the conflict step had to press both Returns
 within a few milliseconds: Bob otherwise heard Ann's B2 before sending his,
 and his was rightly kept as a later edit.
+
+Later slices:
+
+- **Plain cell edits set in their cells** (2026-12-09, section 3's fast path):
+  when every key others changed is a cell whose line is its input alone (no
+  look, note or rule; or no line), before and as it is to show, on a sheet
+  with no filter or slicer, the workbook calculating automatically, those
+  cells are set (`setMany` per sheet, then `settle`, and the checks if the
+  workbook has any) inside `hold()`; anything else reads the workbook back
+  from its text as before. Measured headless on the Mac (sae's QuickJS, the
+  op heard to the workbook shown, median of 7; half numbers, half formulas
+  reading them): a plain edit 12, 50, 130 ms at 500, 2,000, 5,000 cells
+  before, 0, 2, 6 ms after; an edit with a note (read back) unchanged, 11,
+  48, 128 ms. `tests/headless/sheet_teamapply.ts` (no read-back for plain
+  edits, one for each kind that is not, the text equal to the server's) and
+  team.test.js's mixed edits (each person's read-backs counted: 1 and 1
+  with the change, 6 and 5 without) fail without it.
 
 Found on the way:
 

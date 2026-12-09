@@ -38,7 +38,7 @@ const json = (v: unknown): string => JSON.stringify(canon(v));
 
 // Raw where that reads back as it is, else a JSON string.
 export const field = (s: string): string => (/[\u0000-\u001f]/.test(s) || s.startsWith('"') || s !== s.trim() ? JSON.stringify(s) : s);
-const unfield = (s: string): string => (s.startsWith('"') ? JSON.parse(s) : s);
+export const unfield = (s: string): string => (s.startsWith('"') ? JSON.parse(s) : s);
 
 function sheetLines(sheet: Record<string, any>, out: string[]): void {
   const cells: Record<string, any> = sheet.cells ?? {};
