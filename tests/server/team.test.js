@@ -182,6 +182,28 @@ test("undo takes back your own last kept edit; refused when someone changed that
   } finally { ann.team.close(); bob.team.close(); await s.stop(); }
 });
 
+test("an undone row insert changes the sheet's shape as the insert did: an edit made from before the undo is refused", async () => {
+  const s = await server("undoshape");
+  const ann = await person(s, "ann", "b", ["cell.set cell=A1 input=head", "cell.set cell=A5 input=five"]);
+  const bob = await person(s, "bob", "b");
+  try {
+    await ann.run("rows.insert at=2 count=1");
+    await until("Bob hears the insert", () => bob.wb.sheet.input("A6") === "five" && settled(ann));
+    // Bob has not heard of the undo when he types under it.
+    bob.ears.deaf = true;
+    await sleep(50);
+    assert.equal((await ann.cmds.execute("edit.undo")).ok, true);
+    await until("Ann's undo kept", () => settled(ann) && ann.wb.sheet.input("A5") === "five");
+    await bob.run("cell.set cell=A9 input=nine");
+    bob.ears.deaf = false;
+    await until("Bob's edit refused", () => /^Not kept: your A9 = nine\. ann changed the shape of Sheet1 \(Undo rows\.insert/.test(bob.team.notice));
+    await until("Bob settled", () => settled(bob) && bob.team.rev === ann.team.rev);
+    assert.equal(bob.wb.sheet.input("A5"), "five");
+    assert.equal(bob.wb.sheet.input("A9"), "");
+    assert.equal(bob.text(), await serverText(s, "b"));
+  } finally { ann.team.close(); bob.team.close(); await s.stop(); }
+});
+
 test("a command that would put another workbook in the team one's place is refused", async () => {
   const s = await server("replace");
   const ann = await person(s, "ann", "b", ["cell.set cell=A1 input=1"]);

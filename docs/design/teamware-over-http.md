@@ -462,10 +462,8 @@ Later slices:
   only the insert and the later edit; spec_team asks B3 and B2 after its row
   insert in two sae (cachyos). Ops without moves (logs from before, a
   data.removeDuplicates, which is not one of these edits) are followed by
-  address, as before. A team undo of a structural op is sent with no
-  `structure` (as before this change): its moves are kept, but it is not
-  refused against a concurrent edit to its sheet the way the op it takes
-  back would be (P3/P4).
+  address, as before. A team undo of a structural op carries its
+  `structure` since P3 was decided (below).
 - **The team line on a narrow window** (2026-12-09): it was one text a
   line, cut off at the window's edge (at 800 px a refusal lost its last
   words; at 520 the driver gave it 496 by 18, one line). Now the workbook's
@@ -490,6 +488,16 @@ Later slices:
   written unbuffered (`io.stdout_write`), as the process now spends its
   life asleep with stdout a pipe. server.test.js stops it once by each
   signal: on the old code the process died by the signal with no snapshot.
+- **P3 and P4 as decided** (2026-12-09): undo was already "take back my
+  last kept edit", refused when someone has changed those lines since, and
+  structural conflicts already conservative (nothing is shifted). What was
+  missing: an undo (or redo) went with no `structure`, so the server did not
+  count it as a change of its sheet's shape, and an edit made from before
+  it, at an address the undo moved, was kept in the wrong row. The undo now
+  carries the `structure` of the op it takes back (a redo, the undo's).
+  team.test.js: Ann inserts a row, Bob hears it, Ann undoes it while Bob has
+  not heard, Bob types A9: refused, "ann changed the shape of Sheet1 (Undo
+  rows.insert ...)"; on the old code it was kept.
 
 Found on the way:
 

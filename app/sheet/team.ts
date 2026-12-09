@@ -338,24 +338,26 @@ export class TeamBook implements TeamHook {
   async #takeBack(): Promise<Outcome> {
     const last = this.#mine.pop();
     if (!last) return { ok: false, message: "nothing of yours to undo in this team workbook", changed: [] };
-    return this.#local_(last.op.changes, `Undo ${last.op.cmd}`, true, false, last.op.moves);
+    return this.#local_(last.op.changes, `Undo ${last.op.cmd}`, true, false, last.op.moves, last.op.structure);
   }
 
   async #doAgain(): Promise<Outcome> {
     const op = this.#undone.pop();
     if (!op) return { ok: false, message: "nothing to redo", changed: [] };
-    return this.#local_(inverse(op.changes), op.cmd.replace(/^Undo /, ""), false, true, op.moves);
+    return this.#local_(inverse(op.changes), op.cmd.replace(/^Undo /, ""), false, true, op.moves, op.structure);
   }
 
   // A take-back (or redo) applied here and sent as an op; the moves it makes
-  // are those of the op it takes back (or of the undo it does again), undone.
-  async #local_(changes: readonly Change[], cmd: string, undo: boolean, redo: boolean, moved?: readonly SheetMove[]): Promise<Outcome> {
+  // are those of the op it takes back (or of the undo it does again), undone,
+  // and it changes the shape of the same sheets (P3: so an edit made from
+  // before it is refused there, as against the op itself).
+  async #local_(changes: readonly Change[], cmd: string, undo: boolean, redo: boolean, moved: readonly SheetMove[] | undefined, structure: readonly string[]): Promise<Outcome> {
     const moves = (moved ?? []).map((m) => ({ sheet: m.sheet, move: undone(m.move) })).reverse();
     const back = undo ? inverse(changes) : [...changes];
     const shown = new Map(this.#local);
     applyChanges(shown, back);
     await this.#show(shown);
-    const op: Op = { id: this.#id(), cmd, structure: [], changes: back, ...(moves.length ? { moves } : {}), ...(undo ? { undo: true as const } : {}), ...(redo ? { redo: true as const } : {}) };
+    const op: Op = { id: this.#id(), cmd, structure: [...structure], changes: back, ...(moves.length ? { moves } : {}), ...(undo ? { undo: true as const } : {}), ...(redo ? { redo: true as const } : {}) };
     this.#pending.push(op);
     this.#pump();
     return { ok: true, message: `${cmd}: sent`, changed: back.map((c) => describeKey(c.key)) };
