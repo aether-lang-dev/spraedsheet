@@ -285,6 +285,23 @@ API (JSON; every `/api` request but `GET /api/info` needs the bearer token):
 
 ## 7. Decisions for Paul
 
+**Decided 2026-12-09: Paul accepted all six as recommended below.**
+
+- P1: the person grants an origin more memory, asked once, the answer kept
+  per origin in sae's own settings.
+- P2: plain HTTP for v1; TLS when the server is given a certificate.
+- P3: team undo takes back the person's own last kept edit, refused when
+  anyone else has changed those lines since. An undo (or redo) of a
+  structural op carries the op's `structure`, so a concurrent edit to that
+  sheet is refused against it as against the op itself.
+- P4: conservative: a structural op and any concurrent edit to its sheet
+  conflict; nothing is shifted.
+- P5: exports (xlsx, a values CSV per sheet) made by a headless sae the
+  server drives, no second implementation.
+- P6: a token per person, hashed in the server's `people` file.
+
+The options as they were put:
+
 - **P1. A bigger heap for a team page.** Browser pages get 32 MB; the app
   asks 512. Team-sized workbooks fit; a 100,000-cell one would not. sae's
   roadmap lists "a per-origin memory budget" as to do; a team server is the
